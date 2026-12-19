@@ -19,12 +19,15 @@ export function upsertSegment(segments, { id, role, text, final }) {
   return copy;
 }
 
-export const SPECIALIST_LABELS = {
-  front_desk: "Front desk",
-  orders: "Orders",
-  billing: "Billing",
-  tech_support: "Tech support",
-};
+// The specialists the LangGraph router can pick (backend/app/agents/orchestrator.py).
+export const SPECIALISTS = [
+  { id: "front_desk", label: "Front desk", hint: "Greeting, policies, FAQs" },
+  { id: "orders", label: "Orders", hint: "Status, delivery, tracking" },
+  { id: "billing", label: "Billing", hint: "Refunds, returns, charges" },
+  { id: "tech_support", label: "Tech support", hint: "Pairing, Wi-Fi, no signal" },
+];
+
+export const SPECIALIST_LABELS = Object.fromEntries(SPECIALISTS.map((s) => [s.id, s.label]));
 
 export const AGENT_STATE_LABELS = {
   initializing: "Connecting…",

@@ -1,14 +1,9 @@
 import { useEffect, useState } from "react";
 
-import { AGENT_STATE_LABELS, SPECIALIST_LABELS } from "./call/transcript.js";
 import { useSupportCall } from "./call/useSupportCall.js";
-
-const STATUS_LABELS = {
-  idle: "Not in a call",
-  connecting: "Connecting…",
-  live: "In call",
-  error: "Error",
-};
+import { CallPanel } from "./components/CallPanel.jsx";
+import { DemoGuide } from "./components/DemoGuide.jsx";
+import { Transcript } from "./components/Transcript.jsx";
 
 function useBackendHealth() {
   const [health, setHealth] = useState("checking");
@@ -27,73 +22,39 @@ function useBackendHealth() {
   return health;
 }
 
+const HEALTH_LABELS = { checking: "Checking service…", ok: "Service online", down: "Service offline" };
+
 export default function App() {
   const health = useBackendHealth();
-  const { status, error, agentState, route, segments, start, stop } = useSupportCall();
-  const inCall = status === "live" || status === "connecting";
+  const call = useSupportCall();
 
   return (
-    <main className="page">
-      <header className="header">
-        <h1>Chime</h1>
-        <p className="tagline">Voice support for Chime Electronics.</p>
+    <div className="app">
+      <header className="topbar">
+        <div className="brand">
+          <span className="brand-mark" aria-hidden="true">
+            C
+          </span>
+          <div>
+            <p className="brand-name">Chime Electronics</p>
+            <p className="brand-sub">Voice support</p>
+          </div>
+        </div>
+        <span className={`chip chip-${health}`}>
+          <span className="chip-dot" aria-hidden="true" />
+          {HEALTH_LABELS[health]}
+        </span>
       </header>
 
-      <section className="card">
-        <div className="status-row">
-          <span className={`pill pill-${status}`}>{STATUS_LABELS[status]}</span>
-          <span className={`backend backend-${health}`}>
-            Backend: {health === "checking" ? "checking…" : health}
-          </span>
-        </div>
+      <main className="layout">
+        <CallPanel call={call} />
+        <Transcript segments={call.segments} live={call.status === "live"} />
+        <DemoGuide />
+      </main>
 
-        <div className="actions">
-          <button className="btn btn-primary" onClick={start} disabled={inCall}>
-            Call support
-          </button>
-          <button className="btn" onClick={stop} disabled={!inCall}>
-            Hang up
-          </button>
-        </div>
-
-        {error && (
-          <p className="error" role="alert">
-            {error}
-          </p>
-        )}
-
-        <dl className="stats">
-          <div>
-            <dt>Agent</dt>
-            <dd>{status === "live" ? AGENT_STATE_LABELS[agentState] || "Joining…" : "—"}</dd>
-          </div>
-          <div>
-            <dt>Specialist</dt>
-            <dd>{route ? SPECIALIST_LABELS[route] || route : "—"}</dd>
-          </div>
-        </dl>
-
-        <p className="hint">
-          Try: “Where is my order? It’s A1001, maya@example.com”, or “My smart
-          speaker won’t connect to Wi-Fi”. Use headphones.
-        </p>
-      </section>
-
-      <section className="card">
-        <h2>Live captions</h2>
-        {segments.length === 0 ? (
-          <p className="hint">Captions appear here once the call starts.</p>
-        ) : (
-          <ol className="transcript">
-            {segments.map((line) => (
-              <li key={line.id} className={`line line-${line.role}`}>
-                <span className="speaker">{line.role === "agent" ? "Chime" : "You"}</span>
-                {line.text}
-              </li>
-            ))}
-          </ol>
-        )}
-      </section>
-    </main>
+      <footer className="footer">
+        LiveKit · Gemini speech-to-text · LangGraph · Amazon Polly (Sydney)
+      </footer>
+    </div>
   );
 }

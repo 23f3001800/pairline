@@ -35,7 +35,7 @@ Plan, trade-offs and decisions: [docs/plan.md](docs/plan.md),
 
 ## Not building (for now)
 
-- Phone numbers or telephone calling
+- Outbound calling (the agent phoning customers)
 - A mobile app
 - Group calls (the earlier group-of-four idea was dropped for 1:1 support)
 - Languages other than English
@@ -83,6 +83,14 @@ uv run --env-file .env python -m scripts.chat_agent "Hi, where is my order?"
 
 Demo orders: `A1001` (shipped), `A1002` (processing, sam@example.com),
 `A1003` (delivered), with `maya@example.com` for A1001 and A1003.
+
+## Real phone calls
+
+Ready in code, not connected yet: see [docs/phone.md](docs/phone.md). A phone
+number from a SIP provider → LiveKit Cloud SIP → the same voice worker.
+`scripts/setup_phone.py` creates the LiveKit trunk and dispatch rule (dry run
+by default). Amazon Connect and Chime SDK Voice aren't available on this
+project's FREE plan in ap-southeast-2.
 
 ## Earlier experiments (still in the repo)
 

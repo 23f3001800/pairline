@@ -1,7 +1,13 @@
 import { Room, RoomEvent, Track } from "livekit-client";
 import { useCallback, useEffect, useRef, useState } from "react";
 
-import { FINAL, SEGMENT_ID, TRANSCRIPTION_TOPIC, upsertSegment } from "./transcript.js";
+import {
+  FINAL,
+  SEGMENT_ID,
+  SPECIALIST_LABELS,
+  TRANSCRIPTION_TOPIC,
+  upsertSegment,
+} from "./transcript.js";
 
 const AGENT_STATE = "lk.agent.state";
 const ROUTE = "chime.route";
@@ -27,7 +33,10 @@ export function useSupportCall() {
   const [agentState, setAgentState] = useState(null);
   const [route, setRoute] = useState(null);
   const [segments, setSegments] = useState([]);
+  const [muted, setMuted] = useState(false);
+  const [startedAt, setStartedAt] = useState(null);
   const roomRef = useRef(null);
+  const lastRoute = useRef(null);
   const audioElements = useRef([]);
 
   const cleanup = useCallback(() => {
@@ -44,6 +53,9 @@ export function useSupportCall() {
     setSegments([]);
     setRoute(null);
     setAgentState(null);
+    setMuted(false);
+    setStartedAt(null);
+    lastRoute.current = null;
     setStatus("connecting");
 
     const room = new Room({ adaptiveStream: true, dynacast: true });
@@ -61,7 +73,18 @@ export function useSupportCall() {
     room.on(RoomEvent.ParticipantAttributesChanged, (_changed, participant) => {
       if (participant.isLocal) return;
       if (participant.attributes[AGENT_STATE]) setAgentState(participant.attributes[AGENT_STATE]);
-      if (participant.attributes[ROUTE]) setRoute(participant.attributes[ROUTE]);
+      const next = participant.attributes[ROUTE];
+      if (next && next !== lastRoute.current) {
+        // Show each handoff in the transcript, like a call-centre transfer.
+        const text = lastRoute.current
+          ? `Transferred to ${SPECIALIST_LABELS[next] ?? next}`
+          : `Connected to ${SPECIALIST_LABELS[next] ?? next}`;
+        lastRoute.current = next;
+        setRoute(next);
+        setSegments((s) =>
+          upsertSegment(s, { id: `route-${s.length}`, role: "system", text, final: true }),
+        );
+      }
     });
     room.on(RoomEvent.Disconnected, () => {
       if (roomRef.current === room) {
@@ -98,7 +121,10 @@ export function useSupportCall() {
         noiseSuppression: true,
         autoGainControl: true,
       });
-      if (roomRef.current === room) setStatus("live");
+      if (roomRef.current === room) {
+        setStartedAt(Date.now());
+        setStatus("live");
+      }
     } catch (err) {
       if (roomRef.current === room) {
         cleanup();
@@ -111,10 +137,30 @@ export function useSupportCall() {
   const stop = useCallback(() => {
     cleanup();
     setAgentState(null);
+    setStartedAt(null);
     setStatus("idle");
   }, [cleanup]);
 
+  const toggleMute = useCallback(async () => {
+    const room = roomRef.current;
+    if (!room) return;
+    const nextMuted = !muted;
+    await room.localParticipant.setMicrophoneEnabled(!nextMuted);
+    setMuted(nextMuted);
+  }, [muted]);
+
   useEffect(() => cleanup, [cleanup]);
 
-  return { status, error, agentState, route, segments, start, stop };
+  return {
+    status,
+    error,
+    agentState,
+    route,
+    segments,
+    muted,
+    startedAt,
+    start,
+    stop,
+    toggleMute,
+  };
 }
