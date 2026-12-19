@@ -64,3 +64,31 @@ LiveKit instead.
   spoofed, so the agent still asks for the order email.
 - Captions and the specialist strip are only in the browser; on the phone the
   caller just hears the agent.
+
+## India (+91 numbers)
+
+LiveKit's own phone numbers are US-only, so an Indian number comes from an
+Indian licensed provider, connected to LiveKit over a SIP trunk. LiveKit has
+quickstarts for **Vobiz** and **Plivo**; **Exotel** also offers SIP.
+
+Rules that differ from the US:
+
+- **KYC.** Indian numbers (DIDs) need KYC with the provider (Department of
+  Telecommunications rules). Check whether they accept an individual (PAN /
+  Aadhaar) or need business documents before paying.
+- **Calls must stay in India.** Point the provider's trunk at LiveKit's India
+  SIP endpoint, `<sip-subdomain>.india.sip.livekit.cloud`, not the global one.
+  LiveKit documents general region pinning as Scale-plan; confirm with LiveKit
+  support whether the India SIP endpoint works on the free Build plan.
+- **Cost.** Usually a monthly number fee plus per-minute charges; prices are
+  quoted per provider. Compare before buying.
+
+Setup is the same script, with an Indian number:
+
+```sh
+uv run --env-file .env python -m scripts.setup_phone +91XXXXXXXXXX          # dry run
+uv run --env-file .env python -m scripts.setup_phone +91XXXXXXXXXX --apply
+```
+
+For Indian callers, set `CHIME_POLLY_VOICE=Kajal` (Amazon Polly's Indian
+English neural voice) in `.env`.

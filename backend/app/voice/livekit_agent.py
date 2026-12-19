@@ -29,7 +29,9 @@ from backend.app.config import get_settings
 logger = logging.getLogger("chime.voice")
 
 GREETING = "Hi, you're through to Chime Electronics support. How can I help today?"
-POLLY_VOICE = "Ruth"
+# Polly voice: "Ruth" (US English) by default; "Kajal" is Indian English, for
+# callers in India. Both are neural voices in ap-southeast-2.
+POLLY_VOICE = os.getenv("CHIME_POLLY_VOICE", "Ruth")
 POLLY_ENGINE = "neural"  # about half the price of "generative"
 ROUTE_ATTRIBUTE = "chime.route"  # shown in the browser: which specialist is active
 
