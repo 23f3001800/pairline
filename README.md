@@ -69,6 +69,8 @@ Tools that aren't pip packages also live in `.venv`:
 
 - AWS CLI v2: `.venv/aws-cli`, run as `uv run aws …`
 - LiveKit server: `.venv/bin/livekit-server`
+- gitleaks (secret scanner, runs in the pre-commit hook): `.venv/bin/gitleaks`
+- MCP Inspector: `.venv/node-tools/node_modules/.bin/mcp-inspector`
 
 Copy `.env.example` to `.env` and set `GEMINI_API_KEY`. `.env` is ignored by
 Git. AWS credentials come from `uv run aws login --profile chime`. Download the

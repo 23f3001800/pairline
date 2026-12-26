@@ -12,3 +12,8 @@ repos:
         entry: uv run pytest
         language: system
         pass_filenames: false
+      - id: gitleaks
+        name: gitleaks (block secrets in staged changes)
+        entry: .venv/bin/gitleaks git --pre-commit --staged --redact --no-banner
+        language: system
+        pass_filenames: false
