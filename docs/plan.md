@@ -18,7 +18,7 @@ already stream browser audio to Gemini Live and back.
 - Done (19 Dec): LiveKit voice worker (Gemini STT → LangGraph orchestrator →
   Polly TTS), call-token API, new call UI with captions and the active
   specialist, demo data and tools, text chat script, tests.
-- AWS FREE plan ($199.99 credits until 7 May 2027): Bedrock tokens/day = 0,
+- AWS FREE plan ($199.99 credits until 7 May 2027): Bedrock quota raised by 26 Dec (was 0 on 19 Dec),
   Transcribe blocked, Polly works. CLI 2.44.5 in `.venv` (`uv run aws`),
   Region ap-southeast-2.
 - Earlier: browser mic capture and the `/ws/voice` Gemini Live bridge

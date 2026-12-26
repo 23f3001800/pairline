@@ -4,8 +4,9 @@ The Gemini-first experiment is complete (19 Dec 2026). Chime is now an agentic
 voice customer-support agent: LiveKit Agents + a LangGraph orchestrator, Gemini
 for speech-to-text and the agent LLMs, Amazon Polly for text-to-speech. AWS is
 in use, in the project's selected Region ap-southeast-2 only. The account is on
-the FREE plan: Bedrock has a 0 tokens/day quota and Transcribe is blocked, so
-don't switch those on without checking. Install all dependencies and tools into
+the FREE plan ($199.99 credits): Transcribe is blocked. Bedrock quotas were
+raised by 26 Dec 2026 (Nova Micro, Nova Lite, Nova 2 Lite via the global
+profile); calls are paid from credits. Install all dependencies and tools into
 the project `.venv` (see README). `backend/app/providers/bedrock.py` is still a
 placeholder; the Bedrock LLM slot is `backend/app/agents/llm.py`.
 

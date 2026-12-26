@@ -58,3 +58,19 @@ Decision:
   custom stream and the voice adapter reads only that stream, so router
   decisions and raw tool output are never read aloud.
 - AgentCore (Runtime, Memory) and DynamoDB come at deployment.
+
+## 2026-12-26: Bedrock unlocked, Region stays Sydney
+
+- `scripts/check_access.py` now prints OK for Nova 2 Lite and Nova Micro.
+  Daily token quotas in ap-southeast-2 went from 0 (19 Dec) to hundreds of
+  millions (Nova Micro 207M, Nova 2 Lite 432M global, Nova Lite 564M).
+- The Step 1 brief said us-east-1. The project's selected Region is
+  ap-southeast-2 and can't be changed, so the script defaults to Sydney.
+  Nova 2 Lite is reachable there only through the global inference profile
+  (`global.amazon.nova-2-lite-v1:0`), which may serve requests from other
+  Regions; Nova Micro (`amazon.nova-micro-v1:0`) runs in-Region.
+- The $50 monthly budget seen on 19 Dec no longer exists; a budget alarm needs
+  to be recreated.
+- Next choice: move the agent LLMs in `backend/app/agents/llm.py` from Gemini
+  Lite to Nova, and measure the reply time per turn first.
+

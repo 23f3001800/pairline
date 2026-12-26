@@ -6,6 +6,20 @@ orchestrator routes them to specialist agents (front desk, orders, billing,
 tech support) that use tools to look up orders, start refunds, create tickets
 and hand off to a human.
 
+## Problem
+
+Customers phoning a small online shop wait on hold for simple answers: where
+their order is, how returns work, why a device won't connect. Staff spend their
+day on the same few questions, and the hard cases wait behind them.
+
+## Demo goal
+
+A browser-based voice call with a support agent that answers in about two
+seconds per turn. It checks the caller's identity (order number + email) before
+sharing order details, uses tools to look up orders, start refunds and open
+tickets, hands off to a human when it can't help, and shows which specialist is
+handling the call. It runs on a laptop for a few dollars of cloud usage.
+
 ## How a call works
 
 ```text
@@ -24,7 +38,7 @@ Voice worker (LiveKit Agents, Python)
 | Piece | Provider | Where in the code |
 |---|---|---|
 | Speech to text | Gemini (`gemini-3.5-transcribe-live`) | `backend/app/voice/livekit_agent.py` |
-| Agent LLMs | Gemini Lite models; Bedrock Nova once the AWS quota allows | `backend/app/agents/llm.py` |
+| Agent LLMs | Gemini Lite models; Bedrock Nova is now available (quota raised) | `backend/app/agents/llm.py` |
 | Orchestration | LangGraph | `backend/app/agents/orchestrator.py` |
 | Tools and demo data | In-memory; DynamoDB later | `backend/app/agents/tools.py`, `data.py` |
 | Text to speech | Amazon Polly (neural, voice Ruth), ap-southeast-2 | `backend/app/voice/livekit_agent.py` |
@@ -33,12 +47,14 @@ Voice worker (LiveKit Agents, Python)
 Plan, trade-offs and decisions: [docs/plan.md](docs/plan.md),
 [docs/tech-stack.md](docs/tech-stack.md), [docs/decisions.md](docs/decisions.md).
 
-## Not building (for now)
+## Not building
 
-- Outbound calling (the agent phoning customers)
-- A mobile app
-- Group calls (the earlier group-of-four idea was dropped for 1:1 support)
-- Languages other than English
+- No phone numbers in v1: callers use the browser. The phone path is designed
+  ([docs/phone.md](docs/phone.md)) but not connected.
+- No native mobile app.
+- At most 2 agents per laptop.
+- No outbound calling (the agent phoning customers).
+- English only.
 
 ## Setup
 
@@ -61,6 +77,21 @@ voice models once:
 ```sh
 uv run --env-file .env python -m backend.app.voice.livekit_agent download-files
 ```
+
+## AWS access
+
+- Sign in with `uv run aws login --profile chime`: short-lived credentials, no
+  access keys in code or `.env`. Sign-in and MFA are managed in AWS Settings.
+- Everything runs in the project's selected Region, **ap-southeast-2**
+  (Sydney); it can't be changed.
+- Check Bedrock access (one tiny Converse call per model, prints OK):
+
+  ```sh
+  uv run --env-file .env python -m scripts.check_access
+  ```
+
+  Nova Micro runs in Sydney; Nova 2 Lite is offered only through the global
+  inference profile, so AWS may serve it from another Region.
 
 ## Run locally (four terminals)
 
