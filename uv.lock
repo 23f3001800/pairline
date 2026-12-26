@@ -2864,6 +2864,7 @@ dependencies = [
 dev = [
     { name = "fastmcp" },
     { name = "httpx" },
+    { name = "mcp" },
     { name = "pre-commit" },
     { name = "pytest" },
     { name = "ruff" },
@@ -2886,6 +2887,7 @@ requires-dist = [
 dev = [
     { name = "fastmcp", specifier = ">=4.2.10" },
     { name = "httpx", specifier = ">=0.29.0" },
+    { name = "mcp", specifier = ">=2.4" },
     { name = "pre-commit", specifier = ">=4.7.0" },
     { name = "pytest", specifier = ">=9.2.0" },
     { name = "ruff", specifier = ">=0.17.8" },

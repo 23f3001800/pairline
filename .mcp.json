@@ -1,0 +1,15 @@
+{
+  "mcpServers": {
+    "pairline": {
+      "type": "stdio",
+      "command": "uv",
+      "args": [
+        "run",
+        "python",
+        "-m",
+        "servers.pairline_mcp"
+      ],
+      "env": {}
+    }
+  }
+}

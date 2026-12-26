@@ -22,3 +22,6 @@ cdk.out/
 
 # Local audio output from scripts
 *.wav
+
+# Pairline MCP inbox (questions, answers, status log)
+.pairline/

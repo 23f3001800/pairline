@@ -123,6 +123,28 @@ number from a SIP provider → LiveKit Cloud SIP → the same voice worker.
 by default). Amazon Connect and Chime SDK Voice aren't available on this
 project's FREE plan in ap-southeast-2.
 
+## Pairline MCP server (for coding agents)
+
+`servers/pairline_mcp.py` is an MCP server (official MCP Python SDK, stdio)
+that coding agents use to keep a human in the loop:
+
+- `report_status(summary, step)`: records progress in `.pairline/status.jsonl`
+- `ask_human(question, options, timeout_s)`: asks a multiple-choice question and
+  waits; answer it in a second terminal with
+  `uv run python -m servers.answer_human`
+- `call_human(reason, urgency)`: records a request for a person in
+  `.pairline/calls.jsonl` (nobody is paged yet)
+
+It's registered for this repo in `.mcp.json` (Claude Code) and
+`.gemini/settings.json` (Gemini CLI). Each client asks you to approve a
+project server the first time. Try it with the MCP Inspector, installed in
+`.venv/node-tools`:
+
+```sh
+.venv/node-tools/node_modules/.bin/mcp-inspector --cli uv run python -m servers.pairline_mcp --method tools/list
+.venv/node-tools/node_modules/.bin/mcp-inspector uv run python -m servers.pairline_mcp   # web UI
+```
+
 ## Earlier experiments (still in the repo)
 
 - `/ws/voice` and `/ws/echo` in `backend/app/api/voice.py`: the Gemini Live
