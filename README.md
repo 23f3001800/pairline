@@ -1,7 +1,7 @@
-# Chime
+# Pairline
 
-An agentic voice customer-support agent for a demo online electronics shop,
-"Chime Electronics". A caller talks to it in the browser; a LangGraph
+An agentic voice customer-support agent. The demo runs it for a made-up online
+electronics shop, "Chime Electronics". A caller talks to it in the browser; a LangGraph
 orchestrator routes them to specialist agents (front desk, orders, billing,
 tech support) that use tools to look up orders, start refunds, create tickets
 and hand off to a human.
