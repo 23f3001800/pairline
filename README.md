@@ -137,7 +137,10 @@ that coding agents use to keep a human in the loop:
 
 It's registered for this repo in `.mcp.json` (Claude Code) and
 `.gemini/settings.json` (Gemini CLI). Each client asks you to approve a
-project server the first time. Try it with the MCP Inspector, installed in
+project server the first time. Gemini CLI also needs the folder trusted, the
+API-key login (`/auth` → Gemini API key, with `GEMINI_API_KEY` set), and a
+free-tier model: `gemini -m gemini-3.5-flash-lite` (its default Pro model has
+no free quota). Try it with the MCP Inspector, installed in
 `.venv/node-tools`:
 
 ```sh
