@@ -3,10 +3,10 @@
 This is the one place the agents' LLM provider is chosen:
 
 - "gemini" (default): Google Gemini via the Gemini API key.
-- "bedrock" (later): Amazon Nova on Bedrock in ap-southeast-2. Not enabled yet:
-  the account's FREE plan has a 0 tokens/day Bedrock quota. Once the quota is
-  raised, add a ChatBedrockConverse branch here (langchain-aws) with
-  model "amazon.nova-lite-v1:0", which runs on-demand in Sydney.
+- "bedrock" (to add): Amazon Nova on Bedrock in ap-southeast-2, through
+  ChatBedrockConverse (langchain-aws, installed). The Bedrock quota was raised
+  by 26 Dec 2026. "amazon.nova-lite-v1:0" and "amazon.nova-micro-v1:0" run
+  on demand in Sydney.
 """
 
 import os
