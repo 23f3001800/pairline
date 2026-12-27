@@ -25,3 +25,4 @@ cdk.out/
 
 # Pairline MCP inbox (questions, answers, status log)
 .pairline/
+.pairline-demo/

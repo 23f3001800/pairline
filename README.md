@@ -214,6 +214,28 @@ set -a; . ./.env; set +a; AWS_PROFILE=chime uv run python scripts/eval_guardrail
 
 Results: `docs/guardrail-report.md`.
 
+### Relay: reach the laptop from anywhere
+
+The daemon listens on 127.0.0.1 only. To let a call agent elsewhere reach
+it, the daemon dials out to a small relay (`pairline/relay.py`) over a
+WebSocket and keeps the link up: a heartbeat every 15 s (a link silent for
+45 s is dropped), reconnects with backoff and jitter (1 s up to 30 s), and a
+new connection replaces the old one. The call agent calls the relay over
+HTTP(S) with its own token; the relay forwards only sessions, diff and
+steering requests (answering questions and raw instructions stay local), and
+the daemon checks that allowlist again. Local paths are removed before
+anything leaves the laptop. The relay stores only SHA-256 hashes of the
+tokens.
+
+```sh
+uv run python -m pairline.relay tokens           # prints both tokens and their hashes
+uv run --env-file .env python -m pairline.relay serve --port 7802
+# laptop .env: PAIRLINE_RELAY_URL=http://127.0.0.1:7802, PAIRLINE_RELAY_TOKEN=...
+# call agent: PAIRLINE_RELAY_URL + PAIRLINE_RELAY_CLIENT_TOKEN
+```
+
+Demo with the relay killed and restarted mid-call: `docs/relay-demo.md`.
+
 The server is registered for this repo in `.mcp.json` (Claude Code) and
 `.gemini/settings.json` (Gemini CLI). Each client asks you to approve a
 project server the first time. Gemini CLI also needs the folder trusted, the

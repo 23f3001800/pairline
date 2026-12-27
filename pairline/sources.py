@@ -21,13 +21,30 @@ class SessionSource(Protocol):
 
 
 class DaemonSource:
-    def __init__(self, base_url: str | None = None, timeout_s: float = 5.0) -> None:
+    """The daemon's API, straight on the laptop or through the relay.
+
+    Through the relay when PAIRLINE_RELAY_URL and PAIRLINE_RELAY_CLIENT_TOKEN
+    are set (the call agent runs somewhere else); same requests either way.
+    """
+
+    def __init__(
+        self,
+        base_url: str | None = None,
+        timeout_s: float = 5.0,
+        token: str | None = None,
+    ) -> None:
+        relay = os.getenv("PAIRLINE_RELAY_URL")
+        relay_token = os.getenv("PAIRLINE_RELAY_CLIENT_TOKEN")
+        if base_url is None and relay and relay_token:
+            base_url, token = relay, token or relay_token
         self.base_url = base_url or os.getenv("PAIRLINE_DAEMON_URL", DEFAULT_DAEMON_URL)
         self.timeout_s = timeout_s
+        self.headers = {"Authorization": f"Bearer {token}"} if token else {}
+        self.via_relay = token is not None
 
     async def _get(self, path: str):
         async with httpx.AsyncClient(
-            base_url=self.base_url, timeout=self.timeout_s
+            base_url=self.base_url, timeout=self.timeout_s, headers=self.headers
         ) as c:
             response = await c.get(path)
             response.raise_for_status()
@@ -40,7 +57,9 @@ class DaemonSource:
         return await self._get(f"/sessions/{session_id}/diff")
 
     async def _post(self, path: str, body: dict) -> dict:
-        async with httpx.AsyncClient(base_url=self.base_url, timeout=30) as c:
+        async with httpx.AsyncClient(
+            base_url=self.base_url, timeout=30, headers=self.headers
+        ) as c:
             response = await c.post(path, json=body)
             if response.status_code in (404, 409):
                 return {"error": response.json().get("detail", response.text)}

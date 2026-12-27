@@ -110,8 +110,22 @@ def daemon_errors(tool):
     async def wrapper(*args, **kwargs):
         try:
             return await tool(*args, **kwargs)
+        except httpx.HTTPStatusError as err:
+            logger.warning("tool %s failed: %s", tool.__name__, err)
+            if err.response.status_code in (503, 504):
+                raise ToolError(
+                    "The laptop isn't connected to the relay right now, so there is no data."
+                ) from None
+            raise ToolError(
+                "The Pairline daemon returned an error, so there is no data."
+            ) from None
         except httpx.HTTPError as err:
             logger.warning("tool %s failed: %s", tool.__name__, err)
+            if getattr(getattr(args[0], "source", None), "via_relay", False):
+                raise ToolError(
+                    "Couldn't reach the Pairline relay, so there is no data. "
+                    "The laptop may be fine; the relay is down or unreachable."
+                ) from None
             raise ToolError(
                 "Couldn't reach the Pairline daemon on the laptop, so there is no data."
             ) from None

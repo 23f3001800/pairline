@@ -150,6 +150,17 @@ class ConfirmIn(BaseModel):
     reply: Text  # "yes", "no", "ok", ...
 
 
+def start_relay_link(app: FastAPI) -> asyncio.Task | None:
+    """Dial out to the relay if one is configured (pairline/relay_link.py)."""
+    url, token = os.getenv("PAIRLINE_RELAY_URL"), os.getenv("PAIRLINE_RELAY_TOKEN")
+    if not url or not token:
+        return None
+    from pairline.relay_link import RelayLink
+
+    app.state.relay_link = RelayLink(app, url, token)
+    return asyncio.create_task(app.state.relay_link.run())
+
+
 def create_app(
     store: SessionStore | None = None, parser: steering.Parser | None = None
 ) -> FastAPI:
@@ -169,7 +180,12 @@ def create_app(
             graph = steering.build_graph(parser or steering.default_parser(), deliver)
             app.state.steering = graph.compile(checkpointer=saver)
             app.state.saver = saver
+            link_task = start_relay_link(app)
             yield
+            if link_task is not None:
+                link_task.cancel()
+                with contextlib.suppress(asyncio.CancelledError):
+                    await link_task
         for task in background:
             task.cancel()
         for task in tails.values():
