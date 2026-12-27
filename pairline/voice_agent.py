@@ -14,11 +14,15 @@ Run (livekit-server --dev and the daemon running):
     uv run --env-file .env python -m pairline.voice_agent dev
 """
 
+import asyncio
+import base64
 import functools
 import logging
 import os
+import time
 
 import httpx
+from livekit import rtc
 from livekit.agents import (
     Agent,
     AgentServer,
@@ -38,6 +42,7 @@ from livekit.plugins.google import beta as google_beta
 from livekit.plugins.turn_detector.english import EnglishModel
 
 from pairline import call_tools
+from pairline.frames import Frame, FrameWatcher, latest_video_frame_grabber
 from pairline.sources import DaemonSource, SessionSource
 
 logger = logging.getLogger("pairline.voice")
@@ -62,11 +67,15 @@ Rules, in order of importance:
    said ...". For actions, use the step each action is labelled with.
 4. If an agent asked for a human to step in, say it is blocked and needs you.
 5. With more than one agent, say which agent each fact is about.
-6. To change what an agent does (a new plan, pause, resume, or an answer to
+6. If the user refers to something they are showing ("this", "like this",
+   "this bug"), call look_at_picture to see it, and when sending an
+   instruction about it set attach_picture to true. Pass the user's own words
+   as what_to_tell_it: the picture and its description go with it anyway.
+7. To change what an agent does (a new plan, pause, resume, or an answer to
    its question): call send_instruction with the user's words, read back the
    sentence it returns word for word, and wait. Only after the user replies,
    call confirm_instruction; it reads their reply from the call itself.
-7. This is speech: one to three short sentences. No lists, no markdown, no
+8. This is speech: one to three short sentences. No lists, no markdown, no
    code, no long paths or IDs.
 """
 
@@ -88,9 +97,30 @@ def daemon_errors(tool):
 
 
 class CallAgent(Agent):
-    def __init__(self, source: SessionSource, **kwargs) -> None:
+    def __init__(
+        self, source: SessionSource, frames: dict | None = None, **kwargs
+    ) -> None:
         super().__init__(instructions=INSTRUCTIONS, **kwargs)
         self.source = source
+        # Frame watchers by track source ("camera", "screen"), filled while a
+        # video track is shared on the call.
+        self.frames: dict[str, FrameWatcher] = frames if frames is not None else {}
+
+    def latest_frame(self) -> Frame | None:
+        shown = [w.latest for w in self.frames.values() if w.latest]
+        return max(shown, key=lambda f: f.taken_at) if shown else None
+
+    @function_tool()
+    async def look_at_picture(self, context: RunContext) -> str:
+        """What the user is showing on their camera or screen share right now."""
+        frame = self.latest_frame()
+        if frame is None:
+            return (
+                "No picture yet. Ask the user to share their screen or point the camera, "
+                "and hold it still for a second."
+            )
+        age = int(time.monotonic() - frame.taken_at)
+        return f"From their {frame.source}, {age} seconds ago: {frame.description}"
 
     @function_tool()
     @daemon_errors
@@ -130,7 +160,11 @@ class CallAgent(Agent):
     @function_tool()
     @daemon_errors
     async def send_instruction(
-        self, context: RunContext, what_to_tell_it: str, agent: str | None = None
+        self,
+        context: RunContext,
+        what_to_tell_it: str,
+        agent: str | None = None,
+        attach_picture: bool = False,
     ) -> str:
         """Prepare an instruction for a coding agent: a change of plan, pause, resume or answer.
 
@@ -140,8 +174,21 @@ class CallAgent(Agent):
         Args:
             what_to_tell_it: The user's words, e.g. "use Postgres, not SQLite, in db.py".
             agent: Optional agent name. Leave empty for the most recently active agent.
+            attach_picture: True when the user refers to what they are showing
+                ("make it look like this", "fix this bug"): the latest camera or
+                screen frame and its description go with the instruction.
         """
-        flow = await self.source.steer(what_to_tell_it, agent)
+        frame = None
+        if attach_picture:
+            shown = self.latest_frame()
+            if shown is None:
+                return "There is no picture to attach. Ask the user to show it and hold still."
+            frame = {
+                "jpeg_b64": base64.b64encode(shown.jpeg).decode(),
+                "description": shown.description,
+                "source": shown.source,
+            }
+        flow = await self.source.steer(what_to_tell_it, agent, frame)
         if "error" in flow:
             return f"Couldn't prepare it: {flow['error']}"
         return (
@@ -212,8 +259,34 @@ async def pairline_call(ctx: JobContext) -> None:
         tts=aws.TTS(voice=POLLY_VOICE, speech_engine="neural", region=REGION),
         turn_handling={"turn_detection": EnglishModel()},
     )
-    await session.start(room=ctx.room, agent=CallAgent(DaemonSource()))
+    agent = CallAgent(DaemonSource())
+    watch_video(ctx.room, agent.frames)
+    await session.start(room=ctx.room, agent=agent)
     await session.say(GREETING)
+
+
+def watch_video(room: rtc.Room, watchers: dict[str, FrameWatcher]) -> None:
+    """Start a frame watcher for each camera or screen track the user shares."""
+    tasks: dict[str, list[asyncio.Task]] = {}
+
+    @room.on("track_subscribed")
+    def _on_track(track, publication, participant) -> None:
+        if track.kind != rtc.TrackKind.KIND_VIDEO:
+            return
+        source = (
+            "screen"
+            if publication.source == rtc.TrackSource.SOURCE_SCREENSHARE
+            else "camera"
+        )
+        grab, reader = latest_video_frame_grabber(track)
+        watcher = watchers[source] = FrameWatcher(grab=grab, source=source)
+        tasks[track.sid] = [reader, asyncio.create_task(watcher.run())]
+        logger.info("watching %s from %s", source, participant.identity)
+
+    @room.on("track_unsubscribed")
+    def _off_track(track, publication, participant) -> None:
+        for task in tasks.pop(track.sid, []):
+            task.cancel()
 
 
 if __name__ == "__main__":

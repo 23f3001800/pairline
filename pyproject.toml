@@ -13,6 +13,7 @@ dependencies = [
     "langgraph-checkpoint-sqlite>=3.2.0",
     "livekit-agents[aws,google,langchain,silero,turn-detector]>=1.8",
     "livekit-api>=1.1.1",
+    "pillow>=11",
     "uvicorn>=0.58.0",
 ]
 

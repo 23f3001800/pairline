@@ -157,3 +157,16 @@ async def test_actions_are_labelled_with_the_step_they_happened_in():
 async def test_status_mentions_a_request_for_help():
     text = await call_tools.get_status(source("07-blocked"), now=LATER)
     assert "asked for a human to step in" in text
+
+
+async def test_status_says_when_an_instruction_is_not_picked_up_yet():
+    fixture = json.loads((FIXTURES / "sessions/01-multiply.json").read_text())
+    fixture["session"]["pending_instructions"] = [
+        {
+            "time": "2026-12-27T06:40:00+00:00",
+            "text": "Change of plan: Use Postgres\n  Reference picture: x.jpg",
+        }
+    ]
+    text = await call_tools.get_status(FixtureSource([fixture]), now=LATER)
+    assert "hasn't picked up 1 instruction(s)" in text
+    assert '"Change of plan: Use Postgres"' in text  # first line only

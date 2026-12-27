@@ -6,6 +6,7 @@ import signal
 import subprocess
 import sys
 import time
+from pathlib import Path
 
 import httpx
 import pytest
@@ -254,3 +255,77 @@ def test_a_flow_waiting_for_yes_survives_a_daemon_kill(tmp_path):
     finally:
         second.terminate()
         second.wait(timeout=10)
+
+
+def jpeg_b64() -> str:
+    import base64
+    import io
+
+    from PIL import Image
+
+    out = io.BytesIO()
+    Image.new("RGB", (40, 30), "white").save(out, format="JPEG")
+    return base64.b64encode(out.getvalue()).decode()
+
+
+async def test_a_picture_shown_on_the_call_goes_with_the_instruction(client, tmp_path):
+    frame = {
+        "jpeg_b64": jpeg_b64(),
+        "description": "A page titled My Notes with an Add button.",
+        "source": "camera",
+    }
+    flow = (
+        await client.post(
+            "/steering",
+            json={
+                "utterance": "Make the page look like this",
+                "session_id": "A",
+                "frame": frame,
+            },
+        )
+    ).json()
+    assert (
+        flow["read_back"]
+        == "I'll tell it: Make the page look like this, with the picture from your camera. OK?"
+    )
+    saved = flow["attachment"]["path"]
+    assert Path(saved).read_bytes()[:2] == b"\xff\xd8"
+    assert saved.startswith(str(tmp_path))  # next to the steering database
+
+    await client.post(f"/steering/{flow['thread_id']}/confirm", json={"reply": "yes"})
+    [instruction] = (
+        await client.post("/sessions/A/guidance", json={"agent": "claude-code"})
+    ).json()["instructions"]
+    assert f"Reference picture from your human's camera: {saved}" in instruction
+    assert "What it shows: A page titled My Notes with an Add button." in instruction
+
+
+@pytest.mark.parametrize(
+    "frame",
+    [
+        {"jpeg_b64": "not base64!!", "description": "x"},
+        {"jpeg_b64": "aGVsbG8=", "description": "x"},  # base64, but not a JPEG
+        {"jpeg_b64": "", "description": "x", "source": "microscope"},
+    ],
+    ids=["bad-base64", "not-a-jpeg", "bad-source"],
+)
+async def test_bad_frames_are_rejected(client, frame):
+    reply = await client.post(
+        "/steering", json={"utterance": "Like this", "session_id": "A", "frame": frame}
+    )
+    assert reply.status_code == 422
+
+
+async def test_the_pickup_call_itself_is_not_logged_as_the_outcome(client):
+    flow = (
+        await client.post("/steering", json={"utterance": SAID, "session_id": "A"})
+    ).json()
+    await client.post(f"/steering/{flow['thread_id']}/confirm", json={"reply": "yes"})
+    await client.post("/sessions/A/guidance", json={"agent": "claude-code"})
+    store = client._transport.app.state.store
+    store.sessions["A"].record_action(
+        "transcript", "mcp__pairline__get_guidance", source="transcript"
+    )
+    store.sessions["A"].record_action("transcript", "Edit: db.py", source="transcript")
+    done = await wait_for_status(client, flow["thread_id"], "done")
+    assert done["outcome"] == "transcript: Edit: db.py"

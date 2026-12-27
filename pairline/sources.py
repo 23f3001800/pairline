@@ -47,9 +47,15 @@ class DaemonSource:
             response.raise_for_status()
             return response.json()
 
-    async def steer(self, utterance: str, agent: str | None = None) -> dict:
-        """Start a steering flow; the reply has the read-back sentence."""
-        return await self._post("/steering", {"utterance": utterance, "agent": agent})
+    async def steer(
+        self, utterance: str, agent: str | None = None, frame: dict | None = None
+    ) -> dict:
+        """Start a steering flow; the reply has the read-back sentence.
+
+        frame: optional {"jpeg_b64", "description", "source"} to attach.
+        """
+        body = {"utterance": utterance, "agent": agent, "frame": frame}
+        return await self._post("/steering", body)
 
     async def confirm(self, thread_id: str, reply: str) -> dict:
         return await self._post(f"/steering/{thread_id}/confirm", {"reply": reply})

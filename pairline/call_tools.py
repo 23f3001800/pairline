@@ -91,6 +91,12 @@ async def get_status(source: SessionSource, agent: str | None = None, now=None) 
         help_calls = [a for a in s["actions"] if a["kind"] == "call_human"]
         if help_calls:
             line += f" It asked for a human to step in: {help_calls[-1]['detail']}"
+        queued = s.get("pending_instructions") or []
+        if queued:
+            line += (
+                f" It hasn't picked up {len(queued)} instruction(s) from you yet"
+                f' (it gets them at its next check): "{queued[0]["text"].splitlines()[0]}"'
+            )
         waiting = s.get("pending_questions") or []
         if waiting:
             line += f' It is waiting for your answer to: "{waiting[0]["question"]}"'

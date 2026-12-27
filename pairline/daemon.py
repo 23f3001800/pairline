@@ -32,6 +32,8 @@ Human-side endpoints:
 """
 
 import asyncio
+import base64
+import binascii
 import contextlib
 import logging
 import os
@@ -114,10 +116,34 @@ def db_path() -> Path:
     return Path(os.getenv("PAIRLINE_DB", Path.home() / ".pairline" / "steering.sqlite"))
 
 
+MAX_FRAME_BYTES = 3_000_000
+
+
+class FrameIn(BaseModel):
+    """A camera or screen frame the call agent attaches to an instruction."""
+
+    jpeg_b64: Annotated[str, StringConstraints(max_length=MAX_FRAME_BYTES * 4 // 3 + 4)]
+    description: Annotated[str, StringConstraints(max_length=4000)]
+    source: Literal["camera", "screen"] = "camera"
+
+
 class SteerIn(BaseModel):
     utterance: Text
     session_id: str | None = None  # default: the most recently active session
     agent: str | None = None  # or pick by agent name
+    frame: FrameIn | None = None
+
+
+def save_frame(thread_id: str, frame: FrameIn) -> dict:
+    """Keep the picture where the coding agent can open it."""
+    jpeg = base64.b64decode(frame.jpeg_b64, validate=True)
+    if not jpeg.startswith(b"\xff\xd8"):
+        raise HTTPException(422, "frame must be a JPEG")
+    folder = db_path().parent / "frames"
+    folder.mkdir(parents=True, exist_ok=True)
+    path = folder / f"{thread_id}.jpg"
+    path.write_bytes(jpeg)
+    return {"path": str(path), "description": frame.description, "source": frame.source}
 
 
 class ConfirmIn(BaseModel):
@@ -169,6 +195,8 @@ def create_app(
         """The agent did something: log it as the outcome of picked-up steering."""
         if action["kind"] in NOT_AGENT_ACTIONS or not session.awaiting_outcome:
             return
+        if action["detail"].startswith("mcp__pairline__get_guidance"):
+            return  # the pickup itself, seen in the transcript: not what it did next
         threads, session.awaiting_outcome = session.awaiting_outcome, []
         detail = f"{action['kind']}: {action['detail']}"
         for thread_id in threads:
@@ -259,12 +287,18 @@ def create_app(
         elif session_id not in store.sessions:
             raise HTTPException(404, "No such session.")
         thread_id = uuid.uuid4().hex[:12]
+        flow_input = {
+            "session_id": session_id,
+            "agent": store.sessions[session_id].agent,
+            "utterance": body.utterance,
+        }
+        if body.frame:
+            try:
+                flow_input["attachment"] = save_frame(thread_id, body.frame)
+            except binascii.Error:
+                raise HTTPException(422, "frame is not valid base64") from None
         await app.state.steering.ainvoke(
-            {
-                "session_id": session_id,
-                "agent": store.sessions[session_id].agent,
-                "utterance": body.utterance,
-            },
+            flow_input,
             thread_config(thread_id),
         )
         return await flow_view(thread_id)

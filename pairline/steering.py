@@ -60,6 +60,9 @@ class SteerState(TypedDict, total=False):
     status: str  # awaiting_confirmation | cancelled | delivered | done
     instruction: str
     outcome: str
+    # A camera or screen frame shown on the call ("make it look like this"):
+    # {"path": saved JPEG, "description": what the vision model saw, "source": ...}
+    attachment: dict
 
 
 Parser = Callable[[str], Steer]
@@ -137,8 +140,10 @@ def _where(steer: Steer) -> str:
     return f" in {', '.join(missing)}" if missing else ""
 
 
-def read_back_text(steer: Steer) -> str:
+def read_back_text(steer: Steer, attachment: dict | None = None) -> str:
     where = _where(steer)
+    if attachment:
+        where += f", with the picture from your {attachment.get('source', 'camera')}"
     text = steer.text.rstrip(".")
     if steer.action == "pause":
         return f"I'll tell it to pause: {text}{where}. OK?"
@@ -149,9 +154,16 @@ def read_back_text(steer: Steer) -> str:
     return f"I'll tell it: {text}{where}. OK?"
 
 
-def instruction_text(steer: Steer) -> str:
+def instruction_text(steer: Steer, attachment: dict | None = None) -> str:
     files = f" (files: {', '.join(steer.files)})" if steer.files else ""
-    return f"{PREFIX[steer.action]}: {steer.text}{files}"
+    text = f"{PREFIX[steer.action]}: {steer.text}{files}"
+    if attachment:
+        text += (
+            f"\n  Reference picture from your human's {attachment.get('source', 'camera')}: "
+            f"{attachment['path']} (open it and look at it before you start)."
+            f"\n  What it shows: {attachment['description']}"
+        )
+    return text
 
 
 YES = re.compile(
@@ -175,7 +187,9 @@ def build_graph(parser: Parser, deliver: Callable[[str, str, str], None]) -> Sta
 
     def read_back(state: SteerState) -> SteerState:
         return {
-            "read_back": read_back_text(Steer(**state["steer"])),
+            "read_back": read_back_text(
+                Steer(**state["steer"]), state.get("attachment")
+            ),
             "status": "awaiting_confirmation",
         }
 
@@ -185,7 +199,7 @@ def build_graph(parser: Parser, deliver: Callable[[str, str, str], None]) -> Sta
         return {"status": "confirmed" if is_yes(reply) else "cancelled"}
 
     def deliver_node(state: SteerState, config) -> SteerState:
-        text = instruction_text(Steer(**state["steer"]))
+        text = instruction_text(Steer(**state["steer"]), state.get("attachment"))
         deliver(state["session_id"], config["configurable"]["thread_id"], text)
         return {"instruction": text, "status": "delivered"}
 

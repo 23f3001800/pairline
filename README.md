@@ -177,6 +177,17 @@ The agent picks instructions up with the `get_guidance` MCP tool, or for
 Claude Code the `pairline/hooks/claude_guidance.py` PostToolUse hook (not
 enabled by default; see its docstring). Demo: `docs/steering-demo.md`.
 
+### Showing things on the call: screen and camera
+
+`pairline/frames.py`: share your screen or point your camera at a sketch or
+a bug. Every 2.5 s the call samples a frame and hashes it (512-bit perceptual
+hash, made for pen sketches); only a frame that changed and then held still
+for 1 s goes to Nova 2 Lite (or Gemini, `PAIRLINE_VISION=gemini`) for a
+description. "Make it look like this" attaches the latest frame and its
+description to the steering instruction; the JPEG is kept in
+`~/.pairline/frames/`. The log shows frames sampled vs sent. Demo:
+`docs/sketch-demo.md`.
+
 The server is registered for this repo in `.mcp.json` (Claude Code) and
 `.gemini/settings.json` (Gemini CLI). Each client asks you to approve a
 project server the first time. Gemini CLI also needs the folder trusted, the
