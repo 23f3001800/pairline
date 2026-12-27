@@ -120,7 +120,11 @@ def daemon_url():
         [sys.executable, "-m", "uvicorn", "pairline.daemon:app"]
         + ["--host", "127.0.0.1", "--port", str(port)],
         cwd=REPO_ROOT,
-        env=CLEAN_ENV,
+        env={
+            **CLEAN_ENV,
+            "PAIRLINE_DB": os.environ["PAIRLINE_DB"],
+            "PAIRLINE_STEER_PARSER": "rules",
+        },
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,
     )
@@ -159,7 +163,7 @@ async def test_two_real_agents_end_to_end_over_stdio(daemon_url):
         ):
             await s.initialize()
             tools = {t.name for t in (await s.list_tools()).tools}
-            assert tools == {"report_status", "ask_human", "call_human"}
+            assert tools == {"report_status", "ask_human", "call_human", "get_guidance"}
             result = await s.call_tool(
                 "report_status", {"summary": f"Hello from {name}", "step": "e2e"}
             )

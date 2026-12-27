@@ -24,21 +24,30 @@ Human-side endpoints:
   GET  /questions                  pending questions, all agents
   POST /questions/{id}/answer      answer one
   POST /sessions/{id}/instructions send an instruction to one agent
+  POST /steering                   start a steering flow (parse + read-back)
+  POST /steering/{thread}/confirm  your yes/no; delivers on yes
+  GET  /steering/{thread}          a flow's state (status, outcome, waiting)
+
+  POST /sessions/{id}/guidance     agent side: pick up new instructions
 """
 
 import asyncio
 import contextlib
 import logging
 import os
+import uuid
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Annotated, Literal
 
 from fastapi import FastAPI, HTTPException
+from langgraph.checkpoint.sqlite.aio import AsyncSqliteSaver
+from langgraph.types import Command
 from pydantic import AfterValidator, BaseModel, Field, StringConstraints
 
+from pairline import steering
 from pairline.gitdiff import diff_report
-from pairline.sessions import SessionStore, UnknownQuestion
+from pairline.sessions import Session, SessionStore, UnknownQuestion
 from pairline.transcript import follow
 
 logger = logging.getLogger("pairline.daemon")
@@ -97,13 +106,46 @@ class InstructionIn(BaseModel):
     text: Text
 
 
-def create_app(store: SessionStore | None = None) -> FastAPI:
+# Actions that are Pairline's own bookkeeping, not something the agent did.
+NOT_AGENT_ACTIONS = {"instructions_delivered", "instruction_queued", "human_answered"}
+
+
+def db_path() -> Path:
+    return Path(os.getenv("PAIRLINE_DB", Path.home() / ".pairline" / "steering.sqlite"))
+
+
+class SteerIn(BaseModel):
+    utterance: Text
+    session_id: str | None = None  # default: the most recently active session
+    agent: str | None = None  # or pick by agent name
+
+
+class ConfirmIn(BaseModel):
+    reply: Text  # "yes", "no", "ok", ...
+
+
+def create_app(
+    store: SessionStore | None = None, parser: steering.Parser | None = None
+) -> FastAPI:
     store = store or SessionStore()
     tails: dict[str, asyncio.Task] = {}  # session id -> transcript follower
+    background: set[asyncio.Task] = set()
+
+    def deliver(session_id: str, thread_id: str, text: str) -> None:
+        store.add_instruction(session_id, text, thread_id=thread_id, create=True)
+        logger.info("steering %s delivered to %s: %s", thread_id, session_id, text)
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI):
-        yield
+        path = db_path()
+        path.parent.mkdir(parents=True, exist_ok=True)
+        async with AsyncSqliteSaver.from_conn_string(str(path)) as saver:
+            graph = steering.build_graph(parser or steering.default_parser(), deliver)
+            app.state.steering = graph.compile(checkpointer=saver)
+            app.state.saver = saver
+            yield
+        for task in background:
+            task.cancel()
         for task in tails.values():
             task.cancel()
         for task in tails.values():
@@ -112,6 +154,33 @@ def create_app(store: SessionStore | None = None) -> FastAPI:
 
     app = FastAPI(title="Pairline daemon", lifespan=lifespan)
     app.state.store = store
+
+    def thread_config(thread_id: str) -> dict:
+        return {"configurable": {"thread_id": thread_id}}
+
+    async def flow_view(thread_id: str) -> dict | None:
+        snapshot = await app.state.steering.aget_state(thread_config(thread_id))
+        if not snapshot.values:
+            return None
+        waiting = [i.value for t in snapshot.tasks for i in t.interrupts]
+        return {"thread_id": thread_id, **snapshot.values, "waiting": waiting}
+
+    def on_agent_action(session: Session, action: dict) -> None:
+        """The agent did something: log it as the outcome of picked-up steering."""
+        if action["kind"] in NOT_AGENT_ACTIONS or not session.awaiting_outcome:
+            return
+        threads, session.awaiting_outcome = session.awaiting_outcome, []
+        detail = f"{action['kind']}: {action['detail']}"
+        for thread_id in threads:
+            task = asyncio.create_task(
+                app.state.steering.ainvoke(
+                    Command(resume=detail), thread_config(thread_id)
+                )
+            )
+            background.add(task)
+            task.add_done_callback(background.discard)
+
+    store.on_action = on_agent_action
 
     def start_tail(session_id: str, path: str) -> None:
         old = tails.pop(session_id, None)
@@ -168,6 +237,59 @@ def create_app(store: SessionStore | None = None) -> FastAPI:
             "choice": choice,
             "instructions": store.take_instructions(session_id),
         }
+
+    @app.post("/sessions/{session_id}/guidance")
+    async def guidance(session_id: str, body: AgentRequest) -> dict:
+        """The agent asks for new instructions (get_guidance tool or hook)."""
+        store.get_or_create(session_id, body.agent)
+        return {"instructions": store.take_instructions(session_id)}
+
+    @app.post("/steering")
+    async def steer(body: SteerIn) -> dict:
+        """Start a steering flow; returns the sentence to read back to you."""
+        session_id = body.session_id
+        if session_id is None:
+            candidates = [
+                s for s in store.sessions.values()
+                if not body.agent or body.agent.lower() in s.agent.lower()
+            ]  # fmt: skip
+            if not candidates:
+                raise HTTPException(404, "No agent session to steer.")
+            session_id = max(candidates, key=lambda s: s.last_seen).id
+        elif session_id not in store.sessions:
+            raise HTTPException(404, "No such session.")
+        thread_id = uuid.uuid4().hex[:12]
+        await app.state.steering.ainvoke(
+            {
+                "session_id": session_id,
+                "agent": store.sessions[session_id].agent,
+                "utterance": body.utterance,
+            },
+            thread_config(thread_id),
+        )
+        return await flow_view(thread_id)
+
+    @app.post("/steering/{thread_id}/confirm")
+    async def confirm(thread_id: str, body: ConfirmIn) -> dict:
+        """Your yes or no to the read-back. Works after a daemon restart too."""
+        flow = await flow_view(thread_id)
+        if flow is None:
+            raise HTTPException(404, "No such steering flow.")
+        if flow.get("status") != "awaiting_confirmation":
+            raise HTTPException(
+                409, f"This flow is {flow.get('status')}, not waiting for you."
+            )
+        await app.state.steering.ainvoke(
+            Command(resume=body.reply), thread_config(thread_id)
+        )
+        return await flow_view(thread_id)
+
+    @app.get("/steering/{thread_id}")
+    async def steering_flow(thread_id: str) -> dict:
+        flow = await flow_view(thread_id)
+        if flow is None:
+            raise HTTPException(404, "No such steering flow.")
+        return flow
 
     @app.get("/sessions")
     async def sessions() -> list[dict]:

@@ -3,10 +3,12 @@
     your mic ─► Silero VAD + turn detector ─► Gemini STT
              ─► Nova 2 Lite (Bedrock, ap-southeast-2) + tools ─► Polly ─► you
 
-Tools (all read from the daemon; nothing is invented):
+Tools (all go through the daemon; nothing is invented):
   get_status(agent)              latest reported status, by step
   get_recent_actions(n, agent)   last n actions (tool calls, questions, ...)
   get_diff_summary(agent)        git diff --stat plus a Nova 2 Lite summary
+  send_instruction(text, agent)  start a steering flow, returns the read-back
+  confirm_instruction(id)        your own last words (yes/no); delivers on yes
 
 Run (livekit-server --dev and the daemon running):
     uv run --env-file .env python -m pairline.voice_agent dev
@@ -60,7 +62,11 @@ Rules, in order of importance:
    said ...". For actions, use the step each action is labelled with.
 4. If an agent asked for a human to step in, say it is blocked and needs you.
 5. With more than one agent, say which agent each fact is about.
-6. This is speech: one to three short sentences. No lists, no markdown, no
+6. To change what an agent does (a new plan, pause, resume, or an answer to
+   its question): call send_instruction with the user's words, read back the
+   sentence it returns word for word, and wait. Only after the user replies,
+   call confirm_instruction; it reads their reply from the call itself.
+7. This is speech: one to three short sentences. No lists, no markdown, no
    code, no long paths or IDs.
 """
 
@@ -121,8 +127,72 @@ class CallAgent(Agent):
         """
         return await call_tools.get_diff_summary(self.source, agent)
 
+    @function_tool()
+    @daemon_errors
+    async def send_instruction(
+        self, context: RunContext, what_to_tell_it: str, agent: str | None = None
+    ) -> str:
+        """Prepare an instruction for a coding agent: a change of plan, pause, resume or answer.
 
-def call_llm() -> aws.LLM:
+        Returns a sentence to read back to the user. Nothing is sent until the
+        user says yes and you call confirm_instruction.
+
+        Args:
+            what_to_tell_it: The user's words, e.g. "use Postgres, not SQLite, in db.py".
+            agent: Optional agent name. Leave empty for the most recently active agent.
+        """
+        flow = await self.source.steer(what_to_tell_it, agent)
+        if "error" in flow:
+            return f"Couldn't prepare it: {flow['error']}"
+        return (
+            f"Read this back word for word, then wait for the user's answer: "
+            f'"{flow["read_back"]}" (flow_id {flow["thread_id"]})'
+        )
+
+    @function_tool()
+    @daemon_errors
+    async def confirm_instruction(self, context: RunContext, flow_id: str) -> str:
+        """Pass on the user's reply to a read-back: delivers on yes, cancels otherwise.
+
+        Call it right after the user answers the read-back. Their exact words are
+        taken from the call itself.
+
+        Args:
+            flow_id: The flow_id that send_instruction returned.
+        """
+        reply = last_user_words(context)
+        if not reply:
+            return "The user hasn't answered yet. Wait for their yes or no."
+        flow = await self.source.confirm(flow_id, reply)
+        if "error" in flow:
+            return f"Couldn't confirm: {flow['error']}"
+        if flow["status"] == "delivered":
+            return "Delivered. The agent gets it at its next step."
+        return f"Cancelled (the user said: {reply!r}). Nothing was sent to the agent."
+
+
+def last_user_words(context: RunContext) -> str:
+    """What the user actually said last, from the call transcript.
+
+    The yes that releases an instruction must be the user's own words, never
+    the model's summary of them (a model once passed "." for a spoken "Yes").
+    """
+    for item in reversed(context.session.history.items):
+        if getattr(item, "role", None) == "user" and item.text_content:
+            return item.text_content.strip()
+    return ""
+
+
+def call_llm():
+    """Nova 2 Lite on Bedrock by default; PAIRLINE_CALL_LLM=gemini for no AWS."""
+    if os.getenv("PAIRLINE_CALL_LLM") == "gemini":
+        from livekit.plugins import google
+
+        return google.LLM(
+            model=os.getenv("PAIRLINE_GEMINI_MODEL", "gemini-3.5-flash-lite"),
+            api_key=os.environ["GEMINI_API_KEY"],
+            temperature=0,
+        )
     return aws.LLM(model=CALL_MODEL, region=REGION, temperature=0)
 
 

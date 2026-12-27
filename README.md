@@ -165,6 +165,18 @@ uv run python -m pairline.answer --say SESSION "Use SQLite"   # send an instruct
 curl -s http://127.0.0.1:7801/sessions                 # debug view
 ```
 
+### Steering: change the plan from a call
+
+`pairline/steering.py` is a LangGraph graph, one thread per instruction,
+checkpointed in SQLite (`~/.pairline/steering.sqlite`, or `PAIRLINE_DB`):
+parse (ChatBedrockConverse structured output, or the offline rule parser with
+`PAIRLINE_STEER_PARSER=rules`) → read back ("I'll tell it: use Postgres, not
+SQLite, in db.py. OK?") → `interrupt()` until you say yes → deliver → log what
+the agent did next. A flow waiting for your yes survives a daemon restart.
+The agent picks instructions up with the `get_guidance` MCP tool, or for
+Claude Code the `pairline/hooks/claude_guidance.py` PostToolUse hook (not
+enabled by default; see its docstring). Demo: `docs/steering-demo.md`.
+
 The server is registered for this repo in `.mcp.json` (Claude Code) and
 `.gemini/settings.json` (Gemini CLI). Each client asks you to approve a
 project server the first time. Gemini CLI also needs the folder trusted, the

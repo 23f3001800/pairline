@@ -39,6 +39,21 @@ class DaemonSource:
     async def diff(self, session_id: str) -> dict:
         return await self._get(f"/sessions/{session_id}/diff")
 
+    async def _post(self, path: str, body: dict) -> dict:
+        async with httpx.AsyncClient(base_url=self.base_url, timeout=30) as c:
+            response = await c.post(path, json=body)
+            if response.status_code in (404, 409):
+                return {"error": response.json().get("detail", response.text)}
+            response.raise_for_status()
+            return response.json()
+
+    async def steer(self, utterance: str, agent: str | None = None) -> dict:
+        """Start a steering flow; the reply has the read-back sentence."""
+        return await self._post("/steering", {"utterance": utterance, "agent": agent})
+
+    async def confirm(self, thread_id: str, reply: str) -> dict:
+        return await self._post(f"/steering/{thread_id}/confirm", {"reply": reply})
+
 
 class FixtureSource:
     """Recorded sessions: each fixture file holds one session and its diff."""

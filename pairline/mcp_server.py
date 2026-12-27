@@ -170,6 +170,19 @@ async def ask_human(question: str, options: list[str], timeout_s: int = 120) -> 
 
 
 @mcp.tool()
+async def get_guidance() -> str:
+    """Check for new instructions from your human. Call it between steps.
+
+    Your human may change the plan, pause or resume you, or answer a question
+    from a phone call. If there is guidance, follow it before going on.
+    """
+    reply = await _post("guidance", {})
+    if not reply.get("instructions"):
+        return "No new guidance. Carry on."
+    return _with_instructions("Guidance from your human.", reply)
+
+
+@mcp.tool()
 async def call_human(
     reason: str, urgency: Literal["low", "normal", "high"] = "normal"
 ) -> str:

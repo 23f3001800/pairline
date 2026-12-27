@@ -15,6 +15,7 @@ ask() awaits, and it only waits on its own Future.
 import asyncio
 import uuid
 from collections import deque
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 
@@ -61,12 +62,19 @@ class Session:
     actions: deque = field(default_factory=lambda: deque(maxlen=MAX_ACTIONS))
     questions: dict[str, Question] = field(default_factory=dict)
     instructions: list[dict] = field(default_factory=list)
+    # Steering threads whose instruction the agent picked up; the next thing
+    # the agent does is logged as their outcome.
+    awaiting_outcome: list[str] = field(default_factory=list)
+    on_action: Callable[["Session", dict], None] | None = field(
+        default=None, repr=False
+    )
 
     def record_action(self, kind: str, detail: str, source: str = "pairline") -> None:
-        self.actions.append(
-            {"time": now(), "kind": kind, "detail": detail, "source": source}
-        )
+        action = {"time": now(), "kind": kind, "detail": detail, "source": source}
+        self.actions.append(action)
         self.last_seen = now()
+        if self.on_action:
+            self.on_action(self, action)
 
     def view(self) -> dict:
         return {
@@ -90,13 +98,22 @@ class UnknownQuestion(KeyError):
 class SessionStore:
     def __init__(self) -> None:
         self.sessions: dict[str, Session] = {}
+        self.on_action: Callable[[Session, dict], None] | None = None
 
     def get_or_create(self, session_id: str, agent: str) -> Session:
         session = self.sessions.get(session_id)
         if session is None:
-            session = self.sessions[session_id] = Session(id=session_id, agent=agent)
+            session = self.sessions[session_id] = Session(
+                id=session_id, agent=agent, on_action=self._notify
+            )
+        elif session.agent == "unknown":  # created by a delivery after a restart
+            session.agent = agent
         session.last_seen = now()
         return session
+
+    def _notify(self, session: Session, action: dict) -> None:
+        if self.on_action:
+            self.on_action(session, action)
 
     def set_status(
         self, session_id: str, agent: str, summary: str, step: str
@@ -151,9 +168,20 @@ class SessionStore:
                 return q
         raise UnknownQuestion(question_id)
 
-    def add_instruction(self, session_id: str, text: str) -> dict:
-        session = self.sessions[session_id]  # KeyError: unknown session
-        item = {"time": now(), "text": text}
+    def add_instruction(
+        self,
+        session_id: str,
+        text: str,
+        thread_id: str | None = None,
+        create: bool = False,
+    ) -> dict:
+        """Queue an instruction. KeyError for an unknown session unless create=True
+        (a steering flow resumed after a restart, before the agent reconnects)."""
+        if create:
+            session = self.get_or_create(session_id, "unknown")
+        else:
+            session = self.sessions[session_id]
+        item = {"time": now(), "text": text, "thread_id": thread_id}
         session.instructions.append(item)
         session.record_action("instruction_queued", text, source="human")
         return item
@@ -164,6 +192,9 @@ class SessionStore:
         if session is None or not session.instructions:
             return []
         texts = [i["text"] for i in session.instructions]
+        session.awaiting_outcome += [
+            i["thread_id"] for i in session.instructions if i.get("thread_id")
+        ]
         session.instructions.clear()
         session.record_action("instructions_delivered", f"{len(texts)} instruction(s)")
         return texts
