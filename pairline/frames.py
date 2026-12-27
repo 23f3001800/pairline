@@ -196,6 +196,7 @@ class Frame:
     description: str
     taken_at: float
     source: str  # "camera" or "screen"
+    flagged: bool = False  # its text looked like a prompt attack: don't attach
 
 
 @dataclass
@@ -207,6 +208,9 @@ class FrameWatcher:
         default_factory=default_describer
     )
     source: str = "camera"
+    # Optional pairline.guard.Guard: the description (the text read off the
+    # screen or paper) is checked before anyone reads it.
+    guard: object | None = None
     sample_s: float = SAMPLE_S
     detector: ChangeDetector = field(default_factory=ChangeDetector)
     clock: Callable[[], float] = time.monotonic
@@ -246,8 +250,17 @@ class FrameWatcher:
         except Exception:
             logger.exception("frame description failed")
             description = "(no description: the vision model call failed)"
+        flagged = False
+        if self.guard is not None:
+            verdict = await self.guard.check(description, "INPUT")
+            # Flagged also when the check couldn't run: the picture itself
+            # would then reach the coding agent unchecked.
+            flagged = verdict.attack or (self.guard.enabled and not verdict.checked)
+            description = verdict.text
+            if verdict.masked:
+                logger.info("frame text: masked %s", ", ".join(verdict.masked))
         if self.latest is None or taken_at >= self.latest.taken_at:  # newest wins
-            self.latest = Frame(jpeg, description, taken_at, self.source)
+            self.latest = Frame(jpeg, description, taken_at, self.source, flagged)
         logger.info("frame described (%s): %s", self.source, description[:120])
 
     async def drain(self) -> None:
