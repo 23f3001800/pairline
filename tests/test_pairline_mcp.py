@@ -175,3 +175,24 @@ async def test_two_real_agents_end_to_end_over_stdio(daemon_url):
         "Hello from agent-one",
         "Hello from agent-two",
     }
+
+
+@pytest.mark.parametrize(
+    ("agent", "uses_claude_id"), [("claude-code", True), ("gemini-cli", False)]
+)
+def test_only_claude_code_uses_claudes_session_id(agent, uses_claude_id):
+    """A Gemini CLI started from a Claude Code terminal inherits its session id."""
+    env = {**CLEAN_ENV, "CLAUDE_CODE_SESSION_ID": "claude-abc", "PAIRLINE_AGENT": agent}
+    out = subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            "from pairline import mcp_server; print(mcp_server.SESSION_ID)",
+        ],
+        cwd=REPO_ROOT,
+        env=env,
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout.strip()
+    assert (out == "claude-abc") is uses_claude_id

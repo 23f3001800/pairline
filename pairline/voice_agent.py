@@ -29,6 +29,11 @@ from livekit.agents import (
     function_tool,
 )
 from livekit.plugins import aws, silero
+from livekit.plugins.google import beta as google_beta
+
+# Imported at load time: the turn detector registers its model runner on
+# import, and it must exist in the worker's main process.
+from livekit.plugins.turn_detector.english import EnglishModel
 
 from pairline import call_tools
 from pairline.sources import DaemonSource, SessionSource
@@ -130,9 +135,6 @@ server = AgentServer(setup_fnc=prewarm)
 
 @server.rtc_session()
 async def pairline_call(ctx: JobContext) -> None:
-    from livekit.plugins.google import beta as google_beta
-    from livekit.plugins.turn_detector.english import EnglishModel
-
     session = AgentSession(
         vad=ctx.proc.userdata["vad"],
         stt=google_beta.GeminiSTT(api_key=os.environ["GEMINI_API_KEY"]),

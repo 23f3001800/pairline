@@ -57,7 +57,10 @@ def detect_agent() -> str:
 
 
 AGENT = detect_agent()
-SESSION_ID = os.getenv("CLAUDE_CODE_SESSION_ID") or f"{AGENT}-{uuid.uuid4().hex[:8]}"
+# Claude Code's id only for Claude Code: other agents started from a Claude
+# Code terminal inherit CLAUDE_CODE_SESSION_ID and would merge into its session.
+_CLAUDE_ID = os.getenv("CLAUDE_CODE_SESSION_ID") if AGENT == "claude-code" else None
+SESSION_ID = _CLAUDE_ID or f"{AGENT}-{uuid.uuid4().hex[:8]}"
 
 
 def transcript_for_this_agent() -> str | None:
