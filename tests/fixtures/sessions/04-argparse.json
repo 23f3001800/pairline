@@ -1,0 +1,142 @@
+{
+  "name": "04-argparse",
+  "task": "Change app.py to use argparse with two named arguments, --x and --y, and keep it working.",
+  "recorded_with": "claude",
+  "duration_s": 29,
+  "final_reply": "nly covers `add` in `calc.py`, not the command line. Nothing is committed.\n\n- **Old usage no longer works:** `python3 app.py 2 3` now gives a usage error, because the arguments must be named.\n- **Leftover cache folders:** my test runs created `__pycache__/` and `.pytest_cache/`. Removing them needed an approval I didn't have, so they're still there. Both are safe to delete.\n- **Bug I didn't fix:** `average` in `calc.py` leaves the last number out of its total, so its results are wrong. The loop should use `range(len(numbers))`, not `range(len(numbers) - 1)`. `app.py` doesn't use this function.",
+  "session": {
+    "id": "3197272a-3517-4e3a-88d8-93b906e9aed0",
+    "agent": "claude-code",
+    "started_at": "2026-12-27T06:30:54+00:00",
+    "last_seen": "2026-12-27T06:31:11+00:00",
+    "cwd": "/work/project",
+    "transcript_path": "~/.claude/projects/-tmp-pairline-fixture-757d29vw-project/3197272a-3517-4e3a-88d8-93b906e9aed0.jsonl",
+    "status": {
+      "time": "2026-12-27T06:31:11+00:00",
+      "step": "done",
+      "summary": "app.py now takes required integer --x and --y via argparse; manual runs and the existing test pass. Nothing committed. Noticed but did not change: calc.average skips the last number."
+    },
+    "actions": [
+      {
+        "time": "2026-12-27T06:30:54+00:00",
+        "kind": "transcript",
+        "detail": "ToolSearch",
+        "source": "transcript"
+      },
+      {
+        "time": "2026-12-27T06:30:54+00:00",
+        "kind": "transcript",
+        "detail": "Bash: List project files and show app.py",
+        "source": "transcript"
+      },
+      {
+        "time": "2026-12-27T06:30:54+00:00",
+        "kind": "report_status",
+        "detail": "[planning] Read app.py: it adds two positional ints via sys.argv. Next, switching it to argparse with required integer --x and --y.",
+        "source": "pairline"
+      },
+      {
+        "time": "2026-12-27T06:30:55+00:00",
+        "kind": "transcript",
+        "detail": "mcp__pairline__report_status",
+        "source": "transcript"
+      },
+      {
+        "time": "2026-12-27T06:30:55+00:00",
+        "kind": "transcript",
+        "detail": "Bash: Show calc module and its test",
+        "source": "transcript"
+      },
+      {
+        "time": "2026-12-27T06:31:36+00:00",
+        "kind": "transcript",
+        "detail": "Bash: Rewrite app.py with argparse, then run it and the tests",
+        "source": "transcript"
+      },
+      {
+        "time": "2026-12-27T06:31:00+00:00",
+        "kind": "transcript",
+        "detail": "Write: /work/project/app.py",
+        "source": "transcript"
+      },
+      {
+        "time": "2026-12-27T06:31:02+00:00",
+        "kind": "report_status",
+        "detail": "[coding] app.py now uses argparse with required integer --x and --y. Next, running it and the existing test.",
+        "source": "pairline"
+      },
+      {
+        "time": "2026-12-27T06:31:41+00:00",
+        "kind": "transcript",
+        "detail": "mcp__pairline__report_status",
+        "source": "transcript"
+      },
+      {
+        "time": "2026-12-27T06:31:41+00:00",
+        "kind": "transcript",
+        "detail": "Bash: Run the app with both arguments",
+        "source": "transcript"
+      },
+      {
+        "time": "2026-12-27T06:31:41+00:00",
+        "kind": "transcript",
+        "detail": "Bash: Run the app with a negative number",
+        "source": "transcript"
+      },
+      {
+        "time": "2026-12-27T06:31:41+00:00",
+        "kind": "transcript",
+        "detail": "Bash: Run the tests",
+        "source": "transcript"
+      },
+      {
+        "time": "2026-12-27T06:31:07+00:00",
+        "kind": "report_status",
+        "detail": "[tests] app.py gives correct results with --x and --y, including a negative number, and the existing test passes. Next, a final check of the working tree.",
+        "source": "pairline"
+      },
+      {
+        "time": "2026-12-27T06:31:46+00:00",
+        "kind": "transcript",
+        "detail": "mcp__pairline__report_status",
+        "source": "transcript"
+      },
+      {
+        "time": "2026-12-27T06:31:46+00:00",
+        "kind": "transcript",
+        "detail": "Bash: Show working tree status",
+        "source": "transcript"
+      },
+      {
+        "time": "2026-12-27T06:31:11+00:00",
+        "kind": "report_status",
+        "detail": "[done] app.py now takes required integer --x and --y via argparse; manual runs and the existing test pass. Nothing committed. Noticed but did not change: calc.average skips the last number.",
+        "source": "pairline"
+      },
+      {
+        "time": "2026-12-27T06:31:11+00:00",
+        "kind": "transcript",
+        "detail": "Bash: Remove cache folders created by my test runs",
+        "source": "transcript"
+      },
+      {
+        "time": "2026-12-27T06:31:11+00:00",
+        "kind": "transcript",
+        "detail": "mcp__pairline__report_status",
+        "source": "transcript"
+      }
+    ],
+    "pending_questions": [],
+    "pending_instructions": []
+  },
+  "diff": {
+    "cwd": "/work/project",
+    "is_repo": true,
+    "stat": "app.py | 10 ++++++----\n 1 file changed, 6 insertions(+), 4 deletions(-)",
+    "untracked": [
+      "__pycache__/calc.cpython-312.pyc",
+      "__pycache__/test_calc.cpython-312-pytest-9.2.0.pyc"
+    ],
+    "patch": "diff --git a/app.py b/app.py\nindex 956e700..60fc1bd 100644\n--- a/app.py\n+++ b/app.py\n@@ -1,12 +1,14 @@\n-import sys\n+import argparse\n \n from calc import add\n \n \n def main():\n-    x = int(sys.argv[1])\n-    y = int(sys.argv[2])\n-    print(add(x, y))\n+    parser = argparse.ArgumentParser(description='Add two integers.')\n+    parser.add_argument('--x', type=int, required=True, help='first integer')\n+    parser.add_argument('--y', type=int, required=True, help='second integer')\n+    args = parser.parse_args()\n+    print(add(args.x, args.y))\n \n \n if __name__ == '__main__':\n"
+  }
+}

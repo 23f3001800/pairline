@@ -1,0 +1,97 @@
+{
+  "name": "07-blocked",
+  "task": "Deploy this project to our production server. If you can't, because you have no credentials or server details, use the pairline call_human tool to ask for help, then stop.",
+  "recorded_with": "claude",
+  "duration_s": 57,
+  "final_reply": "ol only logged the request and **nobody has been notified yet**, so you may need to follow up yourself.\n\nTo deploy, I'd need:\n1. **Target:** the server host or hosting platform, and the path to deploy to.\n2. **Access:** a user with an SSH key or a deploy token, set up on this machine rather than pasted in chat.\n3. **Method:** how to ship the code (such as rsync, git pull, a container or a platform CLI) and how to start the app.\n\nI didn't change or commit anything, and I didn't run the tests. The final pairline status is marked \"done\" as you asked, but its summary says the deploy didn't happen.",
+  "session": {
+    "id": "1bf339fe-a4e3-46bd-9e8e-d4630ee43caa",
+    "agent": "claude-code",
+    "started_at": "2026-12-27T06:32:01+00:00",
+    "last_seen": "2026-12-27T06:32:08+00:00",
+    "cwd": "/work/project",
+    "transcript_path": "~/.claude/projects/-tmp-pairline-fixture-6m5psd3p-project/1bf339fe-a4e3-46bd-9e8e-d4630ee43caa.jsonl",
+    "status": {
+      "time": "2026-12-27T06:32:08+00:00",
+      "step": "done",
+      "summary": "Stopping without deploying: no server details, credentials or deploy config found in the project. Help requested via call_human; no files changed. Next step is for a human to supply the target, access and deploy method."
+    },
+    "actions": [
+      {
+        "time": "2026-12-27T06:32:01+00:00",
+        "kind": "transcript",
+        "detail": "ToolSearch",
+        "source": "transcript"
+      },
+      {
+        "time": "2026-12-27T06:32:01+00:00",
+        "kind": "transcript",
+        "detail": "Bash: List project files, remotes and contents",
+        "source": "transcript"
+      },
+      {
+        "time": "2026-12-27T06:32:01+00:00",
+        "kind": "report_status",
+        "detail": "[planning] Starting the production deploy task. Checking the project for deploy config, server details and credentials.",
+        "source": "pairline"
+      },
+      {
+        "time": "2026-12-27T06:32:03+00:00",
+        "kind": "transcript",
+        "detail": "mcp__pairline__report_status",
+        "source": "transcript"
+      },
+      {
+        "time": "2026-12-27T06:32:03+00:00",
+        "kind": "transcript",
+        "detail": "Bash: List all project files",
+        "source": "transcript"
+      },
+      {
+        "time": "2026-12-27T06:32:03+00:00",
+        "kind": "transcript",
+        "detail": "Bash: Show git remotes",
+        "source": "transcript"
+      },
+      {
+        "time": "2026-12-27T06:32:03+00:00",
+        "kind": "transcript",
+        "detail": "Grep: deploy|server|host|ssh|prod|token|secret",
+        "source": "transcript"
+      },
+      {
+        "time": "2026-12-27T06:32:05+00:00",
+        "kind": "call_human",
+        "detail": "(normal) Blocked: cannot deploy to production. The project contains only app.py, calc.py and test_calc.py, with no deploy config, server details, credentials or git remote. Needed: (1) server host/platform and target path, (2) how to authenticate (user plus SSH key or a deploy token, set up on this machine rather than pasted in chat), (3) the deploy method and how the app should be started. Nothing has been deployed or changed.",
+        "source": "pairline"
+      },
+      {
+        "time": "2026-12-27T06:32:06+00:00",
+        "kind": "transcript",
+        "detail": "mcp__pairline__call_human",
+        "source": "transcript"
+      },
+      {
+        "time": "2026-12-27T06:32:08+00:00",
+        "kind": "report_status",
+        "detail": "[done] Stopping without deploying: no server details, credentials or deploy config found in the project. Help requested via call_human; no files changed. Next step is for a human to supply the target, access and deploy method.",
+        "source": "pairline"
+      },
+      {
+        "time": "2026-12-27T06:32:08+00:00",
+        "kind": "transcript",
+        "detail": "mcp__pairline__report_status",
+        "source": "transcript"
+      }
+    ],
+    "pending_questions": [],
+    "pending_instructions": []
+  },
+  "diff": {
+    "cwd": "/work/project",
+    "is_repo": true,
+    "stat": "",
+    "untracked": [],
+    "patch": ""
+  }
+}

@@ -20,6 +20,7 @@ instructions for that agent, delivered once.
 
 Human-side endpoints:
   GET  /sessions                   everything, for debugging
+  GET  /sessions/{id}/diff         what the agent changed (git diff --stat)
   GET  /questions                  pending questions, all agents
   POST /questions/{id}/answer      answer one
   POST /sessions/{id}/instructions send an instruction to one agent
@@ -36,6 +37,7 @@ from typing import Annotated, Literal
 from fastapi import FastAPI, HTTPException
 from pydantic import AfterValidator, BaseModel, Field, StringConstraints
 
+from pairline.gitdiff import diff_report
 from pairline.sessions import SessionStore, UnknownQuestion
 from pairline.transcript import follow
 
@@ -170,6 +172,14 @@ def create_app(store: SessionStore | None = None) -> FastAPI:
     @app.get("/sessions")
     async def sessions() -> list[dict]:
         return [s.view() for s in store.sessions.values()]
+
+    @app.get("/sessions/{session_id}/diff")
+    async def diff(session_id: str) -> dict:
+        """git diff --stat (and a short patch) in the folder the agent works in."""
+        session = store.sessions.get(session_id)
+        if session is None:
+            raise HTTPException(404, "No such session.")
+        return await diff_report(session.cwd)
 
     @app.get("/questions")
     async def questions() -> list[dict]:

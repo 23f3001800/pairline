@@ -1,0 +1,57 @@
+"""Where the call agent reads agent sessions from.
+
+DaemonSource   the daemon over HTTP (the call agent runs on the laptop)
+FixtureSource  recorded sessions, for tests
+(RelaySource comes next: the same two calls, through the relay)
+"""
+
+import json
+import os
+from pathlib import Path
+from typing import Protocol
+
+import httpx
+
+from pairline import DEFAULT_DAEMON_URL
+
+
+class SessionSource(Protocol):
+    async def sessions(self) -> list[dict]: ...
+    async def diff(self, session_id: str) -> dict: ...
+
+
+class DaemonSource:
+    def __init__(self, base_url: str | None = None, timeout_s: float = 5.0) -> None:
+        self.base_url = base_url or os.getenv("PAIRLINE_DAEMON_URL", DEFAULT_DAEMON_URL)
+        self.timeout_s = timeout_s
+
+    async def _get(self, path: str):
+        async with httpx.AsyncClient(
+            base_url=self.base_url, timeout=self.timeout_s
+        ) as c:
+            response = await c.get(path)
+            response.raise_for_status()
+            return response.json()
+
+    async def sessions(self) -> list[dict]:
+        return await self._get("/sessions")
+
+    async def diff(self, session_id: str) -> dict:
+        return await self._get(f"/sessions/{session_id}/diff")
+
+
+class FixtureSource:
+    """Recorded sessions: each fixture file holds one session and its diff."""
+
+    def __init__(self, fixtures: list[dict]) -> None:
+        self._fixtures = {f["session"]["id"]: f for f in fixtures}
+
+    @classmethod
+    def from_files(cls, paths: list[Path]) -> "FixtureSource":
+        return cls([json.loads(p.read_text()) for p in paths])
+
+    async def sessions(self) -> list[dict]:
+        return [f["session"] for f in self._fixtures.values()]
+
+    async def diff(self, session_id: str) -> dict:
+        return self._fixtures[session_id]["diff"]

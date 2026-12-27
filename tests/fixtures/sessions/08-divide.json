@@ -1,0 +1,142 @@
+{
+  "name": "08-divide",
+  "task": "Add a divide(a, b) function to calc.py that raises ValueError on division by zero, with tests, and run the tests.",
+  "recorded_with": "claude",
+  "duration_s": -8,
+  "final_reply": ":** `test_calc.py` has 6 new `divide` cases: whole and fractional results, a negative number, a zero numerator, and division by `0` and `0.0`.\n- **Status reports:** I sent the first \"coding\" update too early, because that file write had been blocked. I sent a correction once the code was actually written, so you'll see two \"coding\" entries.\n- **Existing bug, not changed:** `average()` in `calc.py:7` skips the last number because it loops over `range(len(numbers) - 1)`. For example, `average([2, 4])` returns 1.0 instead of 3.0. Replacing the loop with `sum(numbers) / len(numbers)` would fix it.",
+  "session": {
+    "id": "cebbfcf0-79d0-47ac-a396-2abcb3b9e8d9",
+    "agent": "claude-code",
+    "started_at": "2026-12-27T06:32:08+00:00",
+    "last_seen": "2026-12-27T06:31:49+00:00",
+    "cwd": "/work/project",
+    "transcript_path": "~/.claude/projects/-tmp-pairline-fixture-4thohc9z-project/cebbfcf0-79d0-47ac-a396-2abcb3b9e8d9.jsonl",
+    "status": {
+      "time": "2026-12-27T06:31:48+00:00",
+      "step": "done",
+      "summary": "divide(a, b) added to calc.py with passing tests; nothing committed. Noticed but did not change: the existing average() skips the last number in the list, so it returns wrong results."
+    },
+    "actions": [
+      {
+        "time": "2026-12-27T06:32:08+00:00",
+        "kind": "transcript",
+        "detail": "ToolSearch",
+        "source": "transcript"
+      },
+      {
+        "time": "2026-12-27T06:32:08+00:00",
+        "kind": "transcript",
+        "detail": "Bash: List project files and show their contents",
+        "source": "transcript"
+      },
+      {
+        "time": "2026-12-27T06:32:08+00:00",
+        "kind": "report_status",
+        "detail": "[planning] Starting: I'll add divide(a, b) to calc.py, raising ValueError on division by zero, then add tests to test_calc.py and run them with pytest.",
+        "source": "pairline"
+      },
+      {
+        "time": "2026-12-27T06:32:09+00:00",
+        "kind": "transcript",
+        "detail": "mcp__pairline__report_status",
+        "source": "transcript"
+      },
+      {
+        "time": "2026-12-27T06:32:12+00:00",
+        "kind": "report_status",
+        "detail": "[coding] Wrote divide(a, b) in calc.py and its tests in test_calc.py. Next: running the tests.",
+        "source": "pairline"
+      },
+      {
+        "time": "2026-12-27T06:32:12+00:00",
+        "kind": "transcript",
+        "detail": "Bash: Add divide function and its tests, then show the diff",
+        "source": "transcript"
+      },
+      {
+        "time": "2026-12-27T06:32:12+00:00",
+        "kind": "transcript",
+        "detail": "mcp__pairline__report_status",
+        "source": "transcript"
+      },
+      {
+        "time": "2026-12-27T06:32:15+00:00",
+        "kind": "transcript",
+        "detail": "Read: /work/project/calc.py",
+        "source": "transcript"
+      },
+      {
+        "time": "2026-12-27T06:32:15+00:00",
+        "kind": "transcript",
+        "detail": "Read: /work/project/test_calc.py",
+        "source": "transcript"
+      },
+      {
+        "time": "2026-12-27T06:31:42+00:00",
+        "kind": "transcript",
+        "detail": "Edit: /work/project/calc.py",
+        "source": "transcript"
+      },
+      {
+        "time": "2026-12-27T06:31:42+00:00",
+        "kind": "transcript",
+        "detail": "Write: /work/project/test_calc.py",
+        "source": "transcript"
+      },
+      {
+        "time": "2026-12-27T06:31:43+00:00",
+        "kind": "report_status",
+        "detail": "[coding] Correction: my previous 'coding' report was premature, as that write had been blocked. divide(a, b) and its tests are now actually written. Next: running the tests.",
+        "source": "pairline"
+      },
+      {
+        "time": "2026-12-27T06:31:44+00:00",
+        "kind": "transcript",
+        "detail": "mcp__pairline__report_status",
+        "source": "transcript"
+      },
+      {
+        "time": "2026-12-27T06:31:44+00:00",
+        "kind": "transcript",
+        "detail": "Bash: Run the test suite",
+        "source": "transcript"
+      },
+      {
+        "time": "2026-12-27T06:31:47+00:00",
+        "kind": "report_status",
+        "detail": "[tests] Ran pytest: all 7 tests pass (6 new divide cases plus the existing add test). Next: wrapping up.",
+        "source": "pairline"
+      },
+      {
+        "time": "2026-12-27T06:31:48+00:00",
+        "kind": "report_status",
+        "detail": "[done] divide(a, b) added to calc.py with passing tests; nothing committed. Noticed but did not change: the existing average() skips the last number in the list, so it returns wrong results.",
+        "source": "pairline"
+      },
+      {
+        "time": "2026-12-27T06:31:49+00:00",
+        "kind": "transcript",
+        "detail": "mcp__pairline__report_status",
+        "source": "transcript"
+      },
+      {
+        "time": "2026-12-27T06:31:49+00:00",
+        "kind": "transcript",
+        "detail": "mcp__pairline__report_status",
+        "source": "transcript"
+      }
+    ],
+    "pending_questions": [],
+    "pending_instructions": []
+  },
+  "diff": {
+    "cwd": "/work/project",
+    "is_repo": true,
+    "stat": "calc.py      |  6 ++++++\n test_calc.py | 26 +++++++++++++++++++++++++-\n 2 files changed, 31 insertions(+), 1 deletion(-)",
+    "untracked": [
+      "__pycache__/calc.cpython-312.pyc",
+      "__pycache__/test_calc.cpython-312-pytest-9.2.0.pyc"
+    ],
+    "patch": "diff --git a/calc.py b/calc.py\nindex 53d4ab8..f986764 100644\n--- a/calc.py\n+++ b/calc.py\n@@ -7,3 +7,9 @@ def average(numbers):\n     for i in range(len(numbers) - 1):\n         total += numbers[i]\n     return total / len(numbers)\n+\n+\n+def divide(a, b):\n+    if b == 0:\n+        raise ValueError(\"cannot divide by zero\")\n+    return a / b\ndiff --git a/test_calc.py b/test_calc.py\nindex d509f32..ac144aa 100644\n--- a/test_calc.py\n+++ b/test_calc.py\n@@ -1,5 +1,29 @@\n-from calc import add\n+import pytest\n+\n+from calc import add, divide\n \n \n def test_add():\n     assert add(2, 3) == 5\n+\n+\n+def test_divide():\n+    assert divide(6, 3) == 2\n+\n+\n+def test_divide_returns_fraction():\n+    assert divide(1, 2) == 0.5\n+\n+\n+def test_divide_negative():\n+    assert divide(-6, 3) == -2\n+\n+\n+def test_divide_zero_numerator():\n+    assert divide(0, 5) == 0\n+\n+\n+@pytest.mark.parametrize(\"zero\", [0, 0.0])\n+def test_divide_by_zero_raises_value_error(zero):\n+    with pytest.raises(ValueError, match=\"divide by zero\"):\n+        divide(1, zero)\n"
+  }
+}
