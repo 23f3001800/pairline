@@ -157,7 +157,9 @@ def start_relay_link(app: FastAPI) -> asyncio.Task | None:
         return None
     from pairline.relay_link import RelayLink
 
-    app.state.relay_link = RelayLink(app, url, token)
+    app.state.relay_link = RelayLink(
+        app, url, token, ws_url=os.getenv("PAIRLINE_RELAY_WS_URL")
+    )
     return asyncio.create_task(app.state.relay_link.run())
 
 

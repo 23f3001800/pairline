@@ -10,8 +10,9 @@ import uvicorn
 import websockets
 
 from pairline import daemon
-from pairline.relay import MAX_MESSAGE, allowed, create_relay, token_hash
+from pairline.relay import create_relay
 from pairline.relay_link import RelayLink, scrub, socket_url
+from pairline.relay_protocol import MAX_MESSAGE, allowed, token_hash
 from pairline.sessions import SessionStore
 from pairline.sources import DaemonSource
 
@@ -173,17 +174,10 @@ async def test_daemon_refuses_off_list_requests_even_from_the_relay():
             sent.append(message)
 
         await link._answer(
-            {"id": "1", "method": "POST", "path": "/questions/q/answer", "body": {}},
-            send,
+            "1", {"method": "POST", "path": "/questions/q/answer", "body": {}}, send
         )
-        assert sent == [
-            {
-                "type": "response",
-                "id": "1",
-                "status": 404,
-                "body": {"detail": "Not found"},
-            }
-        ]
+        reply = json.loads(json.loads(sent[0][0])["data"])
+        assert reply == {"status": 404, "body": {"detail": "Not found"}}
         assert link.refused == 1
 
 
@@ -254,3 +248,88 @@ async def test_a_new_daemon_connection_replaces_the_old_one():
             await asyncio.wait_for(second.connected.wait(), 5)
             sessions = await DaemonSource(url, token=CLIENT_TOKEN).sessions()
             assert sessions[0]["id"] == "s-1"
+
+
+# --- the parts protocol (also used by the AWS relay) ----------------------
+
+
+def test_split_and_assemble_round_trip_in_any_order():
+    from pairline.relay_protocol import PART_CHARS, Assembler, split
+
+    payload = {"method": "POST", "path": "/steering", "body": {"x": "é" * 60_000}}
+    texts = split("request", "r1", payload)
+    assert len(texts) > 2 and all(len(t.encode()) < 32_000 * 2 for t in texts)
+    assert all(len(json.loads(t)["data"]) <= PART_CHARS for t in texts)
+    assembler = Assembler()
+    parts = [json.loads(t) for t in reversed(texts)]
+    assert [assembler.add(p) for p in parts[:-1]] == [None] * (len(parts) - 1)
+    assert assembler.add(parts[-1]) == payload
+
+
+def test_assembler_rejects_bad_part_numbers():
+    from pairline.relay_protocol import Assembler
+
+    with pytest.raises(ValueError):
+        Assembler().add({"id": "x", "part": 5, "parts": 2, "data": ""})
+    with pytest.raises(ValueError):
+        Assembler().add({"id": "x", "part": 0, "parts": 10_000, "data": ""})
+
+
+async def test_a_camera_frame_goes_through_the_relay_in_parts():
+    import base64
+    import io
+
+    from PIL import Image
+
+    noisy = Image.effect_noise((1400, 1000), 120).convert("RGB")
+    out = io.BytesIO()
+    noisy.save(out, "JPEG", quality=95)
+    jpeg = out.getvalue()
+    assert len(jpeg) > 500_000  # many parts
+    frame = {
+        "jpeg_b64": base64.b64encode(jpeg).decode(),
+        "description": "a sketch",
+        "source": "camera",
+    }
+    async with serve(relay_app()) as url, laptop(url) as (link, _):
+        await asyncio.wait_for(link.connected.wait(), 5)
+        source = DaemonSource(url, token=CLIENT_TOKEN)
+        flow = await source.steer("make it look like this", None, frame)
+        assert "picture" in flow["read_back"]
+        saved = flow["attachment"]["path"]
+        from pathlib import Path
+
+        assert Path(saved).read_bytes() == jpeg
+
+
+async def test_a_replaced_daemon_backs_off_instead_of_fighting():
+    async with serve(relay_app()) as url, laptop(url) as (first, _):
+        await asyncio.wait_for(first.connected.wait(), 5)
+        async with laptop(url) as (second, _):
+            await asyncio.wait_for(second.connected.wait(), 5)
+            await asyncio.sleep(0.5)
+            assert first.connects == 1  # it did not reconnect and kick the second
+            assert await connected(url)
+
+
+async def test_link_survives_junk_from_the_relay():
+    """An empty or non-JSON message (API Gateway once sent one) is skipped."""
+    from fastapi import FastAPI, WebSocket
+
+    junk = FastAPI()
+
+    @junk.websocket("/daemon")
+    async def socket(ws: WebSocket):
+        await ws.accept()
+        await ws.send_text("")
+        await ws.send_text("[1, 2]")
+        await ws.send_text("not json")
+        while True:
+            message = json.loads(await ws.receive_text())
+            if message["type"] == "ping":
+                await ws.send_text('{"type":"pong"}')
+
+    async with serve(junk) as url, laptop(url, heartbeat_s=0.1) as (link, _):
+        await asyncio.wait_for(link.connected.wait(), 5)
+        await asyncio.sleep(0.5)
+        assert link.connected.is_set() and link.connects == 1

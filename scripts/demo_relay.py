@@ -72,8 +72,8 @@ async def relay_connected(headers) -> bool:
             return False
 
 
-async def ask(question: str, token: str) -> dict:
-    source = DaemonSource(RELAY, token=token)
+async def ask(question: str, token: str, relay: str = RELAY) -> dict:
+    source = DaemonSource(relay, token=token)
     async with call_llm() as llm, AgentSession(llm=llm) as session:
         await session.start(CallAgent(source))
         started = time.monotonic()

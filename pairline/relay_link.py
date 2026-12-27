@@ -23,7 +23,14 @@ import httpx
 import websockets
 from websockets.exceptions import ConnectionClosed, InvalidStatus
 
-from pairline.relay import DEAD_AFTER_S, HEARTBEAT_S, MAX_MESSAGE, allowed
+from pairline.relay_protocol import (
+    DEAD_AFTER_S,
+    HEARTBEAT_S,
+    MAX_MESSAGE,
+    Assembler,
+    allowed,
+    split,
+)
 
 logger = logging.getLogger("pairline.relay_link")
 
@@ -68,8 +75,9 @@ class RelayLink:
         dead_after_s: float = DEAD_AFTER_S,
         backoff_start_s: float = BACKOFF_START_S,
         backoff_max_s: float = BACKOFF_MAX_S,
+        ws_url: str | None = None,  # the AWS relay's WebSocket URL is its own host
     ) -> None:
-        self.url = socket_url(relay_url)
+        self.url = ws_url or socket_url(relay_url)
         self.token = token
         self.heartbeat_s = heartbeat_s
         self.dead_after_s = dead_after_s
@@ -82,11 +90,13 @@ class RelayLink:
         self.connects = 0
         self.forwarded = 0
         self.refused = 0
+        self.replaced = False
 
     async def run(self) -> None:
         backoff = self.backoff_start_s
         while True:
             started = time.monotonic()
+            self.replaced = False
             try:
                 async with (
                     websockets.connect(
@@ -103,20 +113,27 @@ class RelayLink:
                     )
                     self.connected.set()
                     await self._serve(ws)
-                if ws.close_code == 4000:
-                    # another daemon with the same token took over: don't fight it
-                    logger.warning("another daemon took over the relay link")
-                    backoff = self.backoff_max_s
             except InvalidStatus as err:
                 code = err.response.status_code
                 logger.error(
                     "relay refused the link (HTTP %d): check PAIRLINE_RELAY_TOKEN", code
                 )
                 backoff = self.backoff_max_s  # a bad token won't fix itself quickly
-            except (OSError, ConnectionClosed, TimeoutError) as err:
+            except ConnectionClosed as err:
+                if err.rcvd is not None and err.rcvd.code == 4000:
+                    self.replaced = True
+                logger.warning("relay link down: %s", err)
+            except (OSError, TimeoutError) as err:
                 logger.warning("relay link down: %s", err or type(err).__name__)
+            except Exception:
+                # The link must outlive any surprise; log it and reconnect.
+                logger.exception("relay link failed unexpectedly")
             finally:
                 self.connected.clear()
+            if self.replaced:
+                # another daemon with the same token took over: don't fight it
+                logger.warning("another daemon took over the relay link; backing off")
+                backoff = self.backoff_max_s
             if time.monotonic() - started > STABLE_AFTER_S:
                 backoff = self.backoff_start_s
             delay = backoff * random.uniform(0.5, 1.5)  # jitter: no thundering herd
@@ -129,9 +146,15 @@ class RelayLink:
         last_heard = time.monotonic()
         tasks: set[asyncio.Task] = set()
 
+        assembler = Assembler()
+
         async def send(message: dict) -> None:
-            async with lock:
-                await ws.send(json.dumps(message))
+            await send_raw([json.dumps(message)])
+
+        async def send_raw(texts: list[str]) -> None:
+            async with lock:  # parts of one message stay together
+                for text in texts:
+                    await ws.send(text)
 
         async def heartbeat() -> None:
             while True:
@@ -148,9 +171,25 @@ class RelayLink:
         try:
             async for raw in ws:
                 last_heard = time.monotonic()
-                message = json.loads(raw)
-                if message.get("type") == "request":
-                    task = asyncio.create_task(self._answer(message, send))
+                try:
+                    message = json.loads(raw)
+                    kind = message.get("type")
+                except (ValueError, AttributeError):
+                    logger.warning("ignored a message that isn't a JSON object")
+                    continue
+                if kind == "replaced":
+                    self.replaced = True
+                elif kind == "request":
+                    try:
+                        request = assembler.add(message)
+                    except (KeyError, ValueError):
+                        logger.warning("dropped a malformed request part")
+                        continue
+                    if request is None:
+                        continue  # more parts to come
+                    task = asyncio.create_task(
+                        self._answer(message["id"], request, send_raw)
+                    )
                     tasks.add(task)
                     task.add_done_callback(tasks.discard)
         finally:
@@ -158,8 +197,8 @@ class RelayLink:
             for task in tasks:
                 task.cancel()
 
-    async def _answer(self, message: dict, send) -> None:
-        method, path = message.get("method", ""), message.get("path", "")
+    async def _answer(self, request_id: str, request: dict, send_raw) -> None:
+        method, path = request.get("method", ""), request.get("path", "")
         if not allowed(method, path):
             self.refused += 1
             logger.warning(
@@ -170,7 +209,7 @@ class RelayLink:
             self.forwarded += 1
             try:
                 response = await self.local.request(
-                    method, path, json=message.get("body") if method == "POST" else None
+                    method, path, json=request.get("body") if method == "POST" else None
                 )
                 reply = {"status": response.status_code, "body": scrub(response.json())}
             except (httpx.HTTPError, ValueError) as err:
@@ -179,4 +218,4 @@ class RelayLink:
                     "status": 502,
                     "body": {"detail": f"daemon error: {type(err).__name__}"},
                 }
-        await send({"type": "response", "id": message.get("id"), **reply})
+        await send_raw(split("response", request_id, reply))

@@ -236,6 +236,25 @@ uv run --env-file .env python -m pairline.relay serve --port 7802
 
 Demo with the relay killed and restarted mid-call: `docs/relay-demo.md`.
 
+**On AWS** (`relay_aws/`, one CloudFormation stack in ap-southeast-2): the
+daemon links out to an API Gateway WebSocket API, the call agent calls an
+HTTP API, and two Lambda functions forward between them, with DynamoDB
+holding the daemon's connection and the reply parts. Same protocol and
+allowlist as the local relay (`pairline/relay_protocol.py`): requests and
+replies travel in 24 KB parts (API Gateway allows 32 KB a frame), so camera
+frames fit. Lambda has no timers, so a daemon whose last ping is older than
+45 s counts as offline. Both APIs are throttled; logs are kept 7 days.
+
+```sh
+AWS_PROFILE=chime uv run python scripts/deploy_relay.py           # deploy; writes URLs + tokens to .env
+set -a; . ./.env; set +a; AWS_PROFILE=chime uv run python scripts/demo_relay_aws.py
+AWS_PROFILE=chime uv run python scripts/deploy_relay.py --delete  # remove everything
+```
+
+With `PAIRLINE_RELAY_URL` in `.env`, a running daemon stays linked (about
+$1 a month at a 15 s heartbeat) and the call agent goes through AWS. Demo:
+`docs/relay-aws-demo.md`.
+
 The server is registered for this repo in `.mcp.json` (Claude Code) and
 `.gemini/settings.json` (Gemini CLI). Each client asks you to approve a
 project server the first time. Gemini CLI also needs the folder trusted, the

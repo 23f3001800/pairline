@@ -6,13 +6,10 @@
 Nothing on the laptop listens on the internet: the daemon dials out, and the
 relay forwards a fixed allowlist of requests (ALLOWED) down that socket.
 
-Protocol, JSON messages on the WebSocket:
-  daemon → relay  {"type": "ping"}                       every HEARTBEAT_S
-  relay → daemon  {"type": "pong"}
-  relay → daemon  {"type": "request", "id", "method", "path", "body"}
-  daemon → relay  {"type": "response", "id", "status", "body"}
-A daemon silent for DEAD_AFTER_S is dropped; a new daemon connection
-replaces the old one.
+Protocol: pairline/relay_protocol.py (requests and responses in parts, so
+the same daemon code works with this relay and the AWS one). A daemon silent
+for DEAD_AFTER_S is dropped; a new daemon connection replaces the old one.
+The same thing on AWS: relay_aws/ (API Gateway WebSocket + Lambda + DynamoDB).
 
 Tokens: the relay keeps only their SHA-256 hashes (env
 PAIRLINE_RELAY_DAEMON_TOKEN_SHA256 and PAIRLINE_RELAY_CLIENT_TOKEN_SHA256).
@@ -25,12 +22,9 @@ from __future__ import annotations
 import argparse
 import asyncio
 import contextlib
-import hashlib
-import hmac
 import json
 import logging
 import os
-import re
 import secrets
 import uuid
 from dataclasses import dataclass, field
@@ -38,38 +32,20 @@ from dataclasses import dataclass, field
 from fastapi import FastAPI, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import JSONResponse
 
+from pairline.relay_protocol import (
+    DEAD_AFTER_S,
+    MAX_MESSAGE,
+    Assembler,
+    allowed,
+    split,
+    token_hash,
+    token_ok,
+)
+
 logger = logging.getLogger("pairline.relay")
 
-HEARTBEAT_S = 15.0
-DEAD_AFTER_S = 45.0
 REQUEST_TIMEOUT_S = 30.0
 MAX_BODY = 5 * 1024 * 1024  # a 3 MB camera frame, base64-encoded, fits
-MAX_MESSAGE = 8 * 1024 * 1024
-
-# What the call agent may ask the laptop for. Everything else (answering the
-# agent's questions, raw instructions, the debug dump) stays local-only.
-ALLOWED = [
-    ("GET", re.compile(r"/health")),
-    ("GET", re.compile(r"/sessions")),
-    ("GET", re.compile(r"/sessions/[A-Za-z0-9_.-]{1,100}/diff")),
-    ("POST", re.compile(r"/steering")),
-    ("GET", re.compile(r"/steering/[A-Za-z0-9_-]{1,100}")),
-    ("POST", re.compile(r"/steering/[A-Za-z0-9_-]{1,100}/confirm")),
-]
-
-
-def allowed(method: str, path: str) -> bool:
-    return any(m == method and p.fullmatch(path) for m, p in ALLOWED)
-
-
-def token_hash(token: str) -> str:
-    return hashlib.sha256(token.encode()).hexdigest()
-
-
-def token_ok(header: str | None, expected_sha256: str | None) -> bool:
-    if not header or not expected_sha256 or not header.startswith("Bearer "):
-        return False
-    return hmac.compare_digest(token_hash(header[7:]), expected_sha256.lower())
 
 
 @dataclass
@@ -78,9 +54,15 @@ class Link:
     pending: dict[str, asyncio.Future] = field(default_factory=dict)
     send_lock: asyncio.Lock = field(default_factory=asyncio.Lock)
 
+    assembler: Assembler = field(default_factory=Assembler)
+
     async def send(self, message: dict) -> None:
-        async with self.send_lock:
-            await self.ws.send_text(json.dumps(message))
+        await self.send_raw([json.dumps(message)])
+
+    async def send_raw(self, texts: list[str]) -> None:
+        async with self.send_lock:  # parts of one message stay together
+            for text in texts:
+                await self.ws.send_text(text)
 
 
 def create_relay(
@@ -116,6 +98,7 @@ def create_relay(
         logger.info("daemon connected (connection %d)", app.state.connects)
         if old is not None:
             with contextlib.suppress(Exception):
+                await old.send({"type": "replaced"})
                 await old.ws.close(code=4000, reason="replaced by a new connection")
         try:
             while True:
@@ -132,10 +115,16 @@ def create_relay(
                     if answer_pings:
                         await link.send({"type": "pong"})
                 elif message.get("type") == "response":
+                    payload = link.assembler.add(message)
                     future = link.pending.get(message.get("id"))
-                    if future is not None and not future.done():
-                        future.set_result(message)
-        except (WebSocketDisconnect, RuntimeError, json.JSONDecodeError) as err:
+                    if payload is not None and future is not None and not future.done():
+                        future.set_result(payload)
+        except (
+            WebSocketDisconnect,
+            RuntimeError,
+            ValueError,  # bad JSON or bad part numbers
+            KeyError,
+        ) as err:
             logger.info("daemon disconnected: %s", type(err).__name__)
         finally:
             if app.state.link is link:
@@ -175,14 +164,12 @@ def create_relay(
         future = asyncio.get_running_loop().create_future()
         link.pending[request_id] = future
         try:
-            await link.send(
-                {
-                    "type": "request",
-                    "id": request_id,
-                    "method": request.method,
-                    "path": path,
-                    "body": body,
-                }
+            await link.send_raw(
+                split(
+                    "request",
+                    request_id,
+                    {"method": request.method, "path": path, "body": body},
+                )
             )
             reply = await asyncio.wait_for(future, request_timeout_s)
         except TimeoutError:
