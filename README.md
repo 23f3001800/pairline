@@ -125,29 +125,56 @@ number from a SIP provider → LiveKit Cloud SIP → the same voice worker.
 by default). Amazon Connect and Chime SDK Voice aren't available on this
 project's FREE plan in ap-southeast-2.
 
-## Pairline MCP server (for coding agents)
+## Pairline: calls between you and your coding agents
 
-`servers/pairline_mcp.py` is an MCP server (official MCP Python SDK, stdio)
-that coding agents use to keep a human in the loop:
+Pairline is a plugin that adds two-way voice and video calls to any coding
+agent. It works through one MCP server, plus hooks where an agent supports
+them.
 
-- `report_status(summary, step)`: records progress in `.pairline/status.jsonl`
-- `ask_human(question, options, timeout_s)`: asks a multiple-choice question and
-  waits; answer it in a second terminal with
-  `uv run python -m servers.answer_human`
-- `call_human(reason, urgency)`: records a request for a person in
-  `.pairline/calls.jsonl` (nobody is paged yet)
+- You call your agent from your phone: ask what it's doing, redirect it, or
+  show it a sketch or a bug on your camera or screen.
+- Your agent calls you when it's stuck or needs approval. Risky actions need a
+  single-use spoken "yes", checked by a policy on AgentCore Gateway (planned).
 
-It's registered for this repo in `.mcp.json` (Claude Code) and
+### Built so far
+
+```text
+Claude Code ─┐  (each agent starts its own copy)
+             ├─ pairline.mcp_server ──HTTP──► pairline.daemon (127.0.0.1:7801)
+Gemini CLI ──┘   report_status / ask_human /     one session per agent:
+                 call_human                      status, last 20 actions,
+                                                 pending questions + instructions
+                                                        ▲
+                         you: pairline.answer (terminal; voice/video next)
+```
+
+- `pairline/mcp_server.py`: the MCP server (official MCP Python SDK, stdio).
+  Tools: `report_status(summary, step)`, `ask_human(question, options,
+  timeout_s)`, `call_human(reason, urgency)` (logged only for now). Every tool
+  call goes to the daemon; instructions you queued come back in the reply.
+- `pairline/daemon.py`: FastAPI on localhost only. For Claude Code it also
+  tails the session transcript (`~/.claude/projects/…/<session>.jsonl`) to
+  list the agent's recent tool calls. `GET /sessions` shows everything.
+- `pairline/answer.py`: your side in a terminal.
+
+```sh
+uv run python -m pairline.daemon                       # 1. start the hub
+uv run python -m pairline.answer                       # 2. answer questions as they come
+uv run python -m pairline.answer --sessions            #    or list agent sessions
+uv run python -m pairline.answer --say SESSION "Use SQLite"   # send an instruction
+curl -s http://127.0.0.1:7801/sessions                 # debug view
+```
+
+The server is registered for this repo in `.mcp.json` (Claude Code) and
 `.gemini/settings.json` (Gemini CLI). Each client asks you to approve a
 project server the first time. Gemini CLI also needs the folder trusted, the
 API-key login (`/auth` → Gemini API key, with `GEMINI_API_KEY` set), and a
-free-tier model: `gemini -m gemini-3.5-flash-lite` (its default Pro model has
-no free quota). Try it with the MCP Inspector, installed in
-`.venv/node-tools`:
+free-tier model: `gemini -m gemini-3.5-flash-lite`.
+
+Try it with the MCP Inspector (in `.venv/node-tools`), with the daemon running:
 
 ```sh
-.venv/node-tools/node_modules/.bin/mcp-inspector --cli uv run python -m servers.pairline_mcp --method tools/list
-.venv/node-tools/node_modules/.bin/mcp-inspector uv run python -m servers.pairline_mcp   # web UI
+.venv/node-tools/node_modules/.bin/mcp-inspector --cli uv run python -m pairline.mcp_server --method tools/list
 ```
 
 ## Earlier experiments (still in the repo)

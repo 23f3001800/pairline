@@ -6,9 +6,12 @@
         "run",
         "python",
         "-m",
-        "servers.pairline_mcp"
+        "pairline.mcp_server"
       ],
-      "timeout": 30000
+      "timeout": 30000,
+      "env": {
+        "PAIRLINE_AGENT": "gemini-cli"
+      }
     }
   }
 }

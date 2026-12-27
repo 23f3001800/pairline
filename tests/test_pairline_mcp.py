@@ -1,17 +1,23 @@
-"""Tests for the pairline MCP server. Nothing here calls a real agent or AWS."""
+"""MCP server tests: each tool forwards to the daemon. No real agent or AWS."""
 
 import asyncio
-import json
+import os
+import socket
+import subprocess
 import sys
+import time
 
+import httpx
 import pytest
 from mcp import ClientSession
 from mcp.client.stdio import StdioServerParameters, stdio_client
 
-from servers import answer_human
-from servers import pairline_mcp as server
+from pairline import daemon
+from pairline import mcp_server as server
 
-pytestmark = pytest.mark.anyio  # run the async tests on asyncio
+pytestmark = pytest.mark.anyio
+
+REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 
 @pytest.fixture
@@ -19,107 +25,153 @@ def anyio_backend():
     return "asyncio"
 
 
-@pytest.fixture(autouse=True)
-def tmp_inbox(tmp_path, monkeypatch):
-    """Every test gets its own empty inbox folder."""
-    monkeypatch.setenv("PAIRLINE_INBOX", str(tmp_path))
-    return tmp_path
+@pytest.fixture
+async def app(monkeypatch):
+    """A daemon app, with the MCP server's HTTP client wired straight to it."""
+    app = daemon.create_app()
+    monkeypatch.setattr(server, "AGENT", "test-agent")  # not claude-code: no transcript
+    monkeypatch.setattr(server, "SESSION_ID", "test-session")
+    monkeypatch.setattr(server, "_registered", False)
+    monkeypatch.setattr(
+        server,
+        "http_client",
+        lambda: httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app), base_url="http://daemon"
+        ),
+    )
+    async with app.router.lifespan_context(app):
+        yield app
 
 
-def read_jsonl(path):
-    return [json.loads(line) for line in path.read_text().splitlines()]
+def session(app) -> dict:
+    return app.state.store.sessions["test-session"].view()
 
 
-def test_report_status_records_the_update(tmp_inbox):
-    reply = server.report_status("Wrote the tests", "tests")
+async def test_report_status_registers_then_forwards(app):
+    reply = await server.report_status("Wrote the daemon", "code")
 
-    assert reply == "Status recorded: [tests] Wrote the tests"
-    [record] = read_jsonl(tmp_inbox / "status.jsonl")
-    assert record["step"] == "tests" and record["summary"] == "Wrote the tests"
-
-
-@pytest.mark.parametrize("summary, step", [("", "tests"), ("ok", "  ")])
-def test_report_status_rejects_empty_fields(summary, step):
-    with pytest.raises(ValueError):
-        server.report_status(summary, step)
+    assert reply == "Status recorded: [code] Wrote the daemon"
+    s = session(app)
+    assert s["agent"] == "test-agent" and s["cwd"] == os.getcwd()
+    assert s["status"]["summary"] == "Wrote the daemon"
 
 
-async def answer_when_asked(choice):
-    """Play the human: wait for a question to appear, then answer it."""
-    for _ in range(200):
-        pending = answer_human.pending_questions()
-        if pending:
-            answer_human.save_answer(pending[0], choice)
-            return
+async def test_ask_human_waits_for_the_humans_answer(app):
+    store = app.state.store
+    ask = asyncio.create_task(server.ask_human("Ship it?", ["yes", "no"], timeout_s=5))
+    while not store.pending_questions():
         await asyncio.sleep(0.01)
-    raise AssertionError("no question appeared")
+
+    store.answer(store.pending_questions()[0].id, "yes")
+
+    assert await ask == "The human chose: yes"
 
 
-async def test_ask_human_returns_the_humans_choice(tmp_inbox):
-    result, _ = await asyncio.gather(
-        server.ask_human("Delete the old table?", ["yes", "no"], timeout_s=5),
-        answer_when_asked("no"),
+async def test_ask_human_reports_a_timeout(app):
+    reply = await server.ask_human("Anyone?", ["yes", "no"], timeout_s=1)
+    assert reply.startswith("No answer within 1 seconds")
+
+
+async def test_queued_instructions_come_back_with_the_next_tool_reply(app):
+    await server.report_status("Starting", "plan")
+    app.state.store.add_instruction("test-session", "Use SQLite, not DynamoDB")
+
+    reply = await server.call_human("Need a decision", "low")
+
+    assert reply.startswith("Logged a low-urgency request")
+    assert "New instructions from your human" in reply
+    assert "- Use SQLite, not DynamoDB" in reply
+
+
+async def test_daemon_validation_errors_become_tool_errors(app):
+    with pytest.raises(ValueError, match="options"):
+        await server.ask_human("Pick", ["only one"], timeout_s=5)
+
+
+async def test_a_stopped_daemon_gives_a_clear_error(monkeypatch):
+    monkeypatch.setattr(server, "_registered", False)
+    monkeypatch.setattr(
+        server,
+        "http_client",
+        lambda: httpx.AsyncClient(base_url="http://127.0.0.1:9", timeout=2),
     )
-
-    assert result == "The human chose: no"
-    assert list((tmp_inbox / "questions").iterdir()) == []  # cleaned up
-
-
-async def test_ask_human_times_out_and_cleans_up(tmp_inbox):
-    result = await server.ask_human("Anyone there?", ["yes", "no"], timeout_s=1)
-
-    assert result.startswith("No answer within 1 seconds")
-    assert list((tmp_inbox / "questions").iterdir()) == []
+    with pytest.raises(RuntimeError, match="daemon isn't running"):
+        await server.report_status("hello", "x")
 
 
-@pytest.mark.parametrize(
-    "question, options, timeout_s, message",
-    [
-        ("", ["a", "b"], 5, "question"),
-        ("Pick", ["only"], 5, "at least 2"),
-        ("Pick", ["a", "a"], 5, "different"),
-        ("Pick", ["a", "b"], 0, "timeout_s"),
-        ("Pick", ["a", "b"], 601, "timeout_s"),
-    ],
-)
-async def test_ask_human_validates_its_inputs(question, options, timeout_s, message):
-    with pytest.raises(ValueError, match=message):
-        await server.ask_human(question, options, timeout_s)
+def free_port() -> int:
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
 
 
-def test_an_answer_must_be_one_of_the_options(tmp_inbox):
-    path = tmp_inbox / "questions" / "abc.json"
-    server.write_json_atomically(
-        path, {"id": "abc", "question": "Pick", "options": ["a", "b"]}
+# The real processes must not inherit this machine's Claude/Gemini session.
+CLEAN_ENV = {
+    k: v for k, v in os.environ.items() if not k.startswith(("CLAUDE", "GEMINI"))
+}
+
+
+@pytest.fixture
+def daemon_url():
+    """Start a real daemon process on a free port (sync fixture: blocking is OK)."""
+    port = free_port()
+    url = f"http://127.0.0.1:{port}"
+    proc = subprocess.Popen(
+        [sys.executable, "-m", "uvicorn", "pairline.daemon:app"]
+        + ["--host", "127.0.0.1", "--port", str(port)],
+        cwd=REPO_ROOT,
+        env=CLEAN_ENV,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
     )
+    try:
+        for _ in range(100):
+            try:
+                if httpx.get(f"{url}/health", timeout=0.5).is_success:
+                    break
+            except httpx.TransportError:
+                time.sleep(0.1)
+        else:
+            raise RuntimeError("daemon did not start")
+        yield url
+    finally:
+        proc.terminate()
+        proc.wait(timeout=10)
 
-    with pytest.raises(ValueError):
-        answer_human.save_answer(path, "c")
 
+async def test_two_real_agents_end_to_end_over_stdio(daemon_url):
+    """Real daemon + two real MCP server processes (two agents) over stdio."""
 
-def test_call_human_only_logs_for_now(tmp_inbox):
-    reply = server.call_human("Tests fail on main and I can't see why", "high")
-
-    assert "Nobody is paged" in reply
-    [record] = read_jsonl(tmp_inbox / "calls.jsonl")
-    assert record["urgency"] == "high"
-
-
-async def test_works_end_to_end_over_stdio(tmp_inbox):
-    """Start the real server as a subprocess and talk MCP to it over stdio."""
-    params = StdioServerParameters(
-        command=sys.executable,
-        args=["-m", "servers.pairline_mcp"],
-        env={"PAIRLINE_INBOX": str(tmp_inbox), "PATH": ""},
-        cwd=str(server.REPO_ROOT),
-    )
-    async with stdio_client(params) as (read, write), ClientSession(read, write) as s:
-        await s.initialize()
-        tools = await s.list_tools()
-        result = await s.call_tool(
-            "report_status", {"summary": "Hello over stdio", "step": "e2e"}
+    async def agent(name: str) -> str:
+        params = StdioServerParameters(
+            command=sys.executable,
+            args=["-m", "pairline.mcp_server"],
+            env={
+                **CLEAN_ENV,
+                "PAIRLINE_DAEMON_URL": daemon_url,
+                "PAIRLINE_AGENT": name,
+            },
+            cwd=REPO_ROOT,
         )
+        async with (
+            stdio_client(params) as (read, write),
+            ClientSession(read, write) as s,
+        ):
+            await s.initialize()
+            tools = {t.name for t in (await s.list_tools()).tools}
+            assert tools == {"report_status", "ask_human", "call_human"}
+            result = await s.call_tool(
+                "report_status", {"summary": f"Hello from {name}", "step": "e2e"}
+            )
+            return result.content[0].text
 
-    assert {t.name for t in tools.tools} == {"report_status", "ask_human", "call_human"}
-    assert "Status recorded" in result.content[0].text
-    assert read_jsonl(tmp_inbox / "status.jsonl")[0]["summary"] == "Hello over stdio"
+    replies = await asyncio.gather(agent("agent-one"), agent("agent-two"))
+    async with httpx.AsyncClient(base_url=daemon_url) as client:
+        found = (await client.get("/sessions")).json()
+
+    assert all(r.startswith("Status recorded") for r in replies)
+    assert sorted(s["agent"] for s in found) == ["agent-one", "agent-two"]
+    assert {s["status"]["summary"] for s in found} == {
+        "Hello from agent-one",
+        "Hello from agent-two",
+    }
