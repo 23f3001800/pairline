@@ -55,7 +55,7 @@ logger = logging.getLogger("pairline.voice")
 
 CALL_MODEL = os.getenv("PAIRLINE_CALL_MODEL", "global.amazon.nova-2-lite-v1:0")
 REGION = os.getenv("AWS_REGION", "ap-southeast-2")
-POLLY_VOICE = os.getenv("PAIRLINE_POLLY_VOICE", os.getenv("CHIME_POLLY_VOICE", "Ruth"))
+POLLY_VOICE = os.getenv("PAIRLINE_POLLY_VOICE", "Ruth")
 GREETING = "Hi, this is Pairline. Ask me what your agent is doing."
 
 INSTRUCTIONS = """\

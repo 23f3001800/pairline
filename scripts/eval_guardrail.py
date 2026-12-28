@@ -1,7 +1,7 @@
 """Live check of the Pairline guardrail with the real call agent (Nova 2 Lite).
 
     set -a; . ./.env; set +a
-    AWS_PROFILE=chime uv run python scripts/eval_guardrail.py
+    uv run python scripts/eval_guardrail.py
 
 Cases (the call agent runs in text mode, so every reply still goes through
 llm_node, the same path as speech):

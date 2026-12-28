@@ -1,7 +1,7 @@
 """Live demo against the deployed AWS relay (scripts/deploy_relay.py first).
 
     set -a; . ./.env; set +a
-    AWS_PROFILE=chime uv run python scripts/demo_relay_aws.py
+    uv run python scripts/demo_relay_aws.py
 
 The daemon runs here and links out to the WebSocket API; the call agent
 (Nova 2 Lite, text mode) reaches it only through the HTTP API. Steps:

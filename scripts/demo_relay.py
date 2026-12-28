@@ -1,7 +1,7 @@
 """Live local demo: the call agent reaches the daemon only through the relay.
 
     set -a; . ./.env; set +a
-    AWS_PROFILE=chime uv run python scripts/demo_relay.py
+    uv run python scripts/demo_relay.py
 
 Three real processes on 127.0.0.1: the relay (:7832), the daemon (:7831,
 linked out to the relay), and the call agent (Nova 2 Lite, text mode) here,

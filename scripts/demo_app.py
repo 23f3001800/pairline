@@ -2,7 +2,7 @@
 
     cd pairline-app && pnpm build && cd ..
     set -a; . ./.env; set +a
-    AWS_PROFILE=chime PLAYWRIGHT_BROWSERS_PATH=.venv/ms-playwright \
+    PLAYWRIGHT_BROWSERS_PATH=.venv/ms-playwright \
         uv run python scripts/demo_app.py
 
 On 127.0.0.1 only: livekit-server --dev, the daemon (one agent reporting),

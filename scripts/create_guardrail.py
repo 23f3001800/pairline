@@ -1,6 +1,7 @@
 """Create (or update) the Pairline Bedrock guardrail and publish a version.
 
-    AWS_PROFILE=chime uv run python scripts/create_guardrail.py [--write-env]
+    set -a; . ./.env; set +a   # AWS_PROFILE and the rest
+    uv run python scripts/create_guardrail.py [--write-env]
 
 What it sets up, in the project Region only (ap-southeast-2):
   - sensitive-information filter, action ANONYMIZE (mask) for the built-in

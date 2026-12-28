@@ -1,7 +1,8 @@
 """Deploy (or remove) the AWS relay: one CloudFormation stack in ap-southeast-2.
 
-    AWS_PROFILE=chime uv run python scripts/deploy_relay.py          # deploy/update
-    AWS_PROFILE=chime uv run python scripts/deploy_relay.py --delete # remove it all
+    set -a; . ./.env; set +a   # AWS_PROFILE and the rest
+    uv run python scripts/deploy_relay.py          # deploy/update
+    uv run python scripts/deploy_relay.py --delete # remove it all
 
 What it does:
   1. reuses the relay tokens in .env, or makes new ones (written to .env,
