@@ -20,7 +20,7 @@ supports them.
 | Guardrail: secrets masked, prompt attacks withheld | Built ([report](docs/guardrail-report.md)) |
 | Relay to reach the laptop, local and on AWS | Built ([local](docs/relay-demo.md), [AWS](docs/relay-aws-demo.md)) |
 | Web app (PWA) with "Call my agent" | Built, local only ([demo](docs/app-demo.md)) |
-| Hosting the web app and call server on AWS (https, for phones) | Not started |
+| Hosting the web app and call server on AWS (https, for phones) | Code ready (`call_aws/`), not deployed yet |
 | Agent calls you: `call_human` → Web Push → ringing on your phone | Built, local ([demo](docs/ring-demo.md)); a real phone needs the hosting |
 | Single-use spoken "yes" checked on AgentCore Gateway | Not started |
 
@@ -243,6 +243,29 @@ can't subscribe):
 ```sh
 PLAYWRIGHT_BROWSERS_PATH=.venv/ms-playwright uv run python scripts/demo_ring.py
 ```
+
+### Hosting on AWS (for your phone)
+
+`call_aws/web.yaml`, one CloudFormation stack in ap-southeast-2:
+
+- the app: a private S3 bucket, served over https by CloudFront (only that
+  distribution can read the bucket);
+- the call server: the same FastAPI app on Lambda (arm64, Python 3.13) behind
+  an HTTP API, at the same address under `/api`, so no CORS is needed;
+- DynamoDB for push subscriptions and ring keys; the LiveKit API secret and
+  the VAPID private key in SSM Parameter Store (SecureString).
+
+```sh
+set -a; . ./.env; set +a
+uv run python scripts/deploy_web.py            # deploy or update; prints the app address
+uv run python scripts/deploy_web.py --delete   # remove it all
+```
+
+It makes a call key, the daemon's ring token and VAPID keys if `.env` has
+none (kept in `.env`, never printed), and points the daemon at the hosted
+call server (`PAIRLINE_RING_URL`). Calls from a phone also need a LiveKit
+Cloud project (`LIVEKIT_URL=wss://…` and its keys in `.env`). Expected cost:
+well under $1 a month at personal use.
 
 ### Web app
 
