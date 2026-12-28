@@ -9,10 +9,8 @@ from pairline.transcript import (
 
 
 def test_transcript_path_matches_claude_codes_folder_naming():
-    path = claude_transcript_path(
-        "/home/vikas/chime-", "abc-123", home=Path("/home/vikas")
-    )
-    assert path == Path("/home/vikas/.claude/projects/-home-vikas-chime-/abc-123.jsonl")
+    path = claude_transcript_path("/home/dev/my-app", "abc-123", home=Path("/home/dev"))
+    assert path == Path("/home/dev/.claude/projects/-home-dev-my-app/abc-123.jsonl")
 
 
 def test_tool_calls_are_read_from_assistant_lines_only():
