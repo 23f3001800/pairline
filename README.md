@@ -255,6 +255,27 @@ With `PAIRLINE_RELAY_URL` in `.env`, a running daemon stays linked (about
 $1 a month at a 15 s heartbeat) and the call agent goes through AWS. Demo:
 `docs/relay-aws-demo.md`.
 
+### Web app: call your agent from a browser
+
+`pairline-app/` is an installable web app (PWA) with a big **Call my agent**
+button: voice, camera, screen share (desktop browsers) and a transcript. It
+gets a short-lived LiveKit token from the call server
+(`pairline/call_server.py`), which checks a call key you type into the app
+once (the server keeps only its SHA-256) and limits failed tries (5 a minute)
+and tokens (20 a minute). Each token is for a new room and sends the
+`pairline` voice agent into it. Setup: `pairline-app/README.md`.
+
+End-to-end check (headless Chromium, phone-sized, a Polly-spoken question as
+its microphone, against local LiveKit, daemon, voice worker and call server):
+
+```sh
+cd pairline-app && ../.venv/node-tools/node_modules/.bin/pnpm build && cd ..
+set -a; . ./.env; set +a
+AWS_PROFILE=chime PLAYWRIGHT_BROWSERS_PATH=.venv/ms-playwright uv run python scripts/demo_app.py
+```
+
+Result and screenshots: `docs/app-demo.md`.
+
 The server is registered for this repo in `.mcp.json` (Claude Code) and
 `.gemini/settings.json` (Gemini CLI). Each client asks you to approve a
 project server the first time. Gemini CLI also needs the folder trusted, the

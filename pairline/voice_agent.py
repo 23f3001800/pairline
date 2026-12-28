@@ -310,7 +310,10 @@ def prewarm(proc: JobProcess) -> None:
 server = AgentServer(setup_fnc=prewarm)
 
 
-@server.rtc_session()
+# Explicit dispatch: only rooms whose token names this agent get it (the web
+# app's tokens do, see pairline/call_server.py), so other workers on the same
+# LiveKit project don't collide with it.
+@server.rtc_session(agent_name=os.getenv("PAIRLINE_AGENT_NAME", "pairline"))
 async def pairline_call(ctx: JobContext) -> None:
     session = AgentSession(
         vad=ctx.proc.userdata["vad"],

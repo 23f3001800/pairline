@@ -20,7 +20,10 @@ from pathlib import Path
 
 import boto3
 import numpy as np
-from livekit import api, rtc
+from livekit import rtc
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from pairline.call_server import call_token
 
 RATE = 48000
 DURATION_S = 30
@@ -44,11 +47,11 @@ def polly_pcm(text: str) -> np.ndarray:
 async def main(question: str) -> tuple[np.ndarray, list]:
     url = os.environ["LIVEKIT_URL"]
     room_name = f"pairline-demo-{uuid.uuid4().hex[:6]}"
-    token = (
-        api.AccessToken(os.environ["LIVEKIT_API_KEY"], os.environ["LIVEKIT_API_SECRET"])
-        .with_identity("developer")
-        .with_grants(api.VideoGrants(room_join=True, room=room_name))
-        .to_jwt()
+    token = call_token(  # brings the Pairline agent (explicit dispatch) into the room
+        os.environ["LIVEKIT_API_KEY"],
+        os.environ["LIVEKIT_API_SECRET"],
+        room_name,
+        identity="developer",
     )
     mix = np.zeros(RATE * DURATION_S, dtype=np.int32)
     start = time.monotonic()
