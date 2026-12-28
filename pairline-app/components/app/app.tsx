@@ -11,6 +11,8 @@ import { Toaster } from '@/components/ui/sonner';
 import { useAgentErrors } from '@/hooks/useAgentErrors';
 import { useCallKey } from '@/hooks/useCallKey';
 import { useDebugMode } from '@/hooks/useDebug';
+import { useIncomingCall } from '@/hooks/useIncomingCall';
+import { useRinging } from '@/hooks/useRinging';
 
 const IN_DEVELOPMENT = process.env.NODE_ENV !== 'production';
 
@@ -22,12 +24,17 @@ function AppSetup() {
 }
 
 interface AppProps {
-  tokenEndpoint: string;
+  apiBase: string;
 }
 
-export function App({ tokenEndpoint }: AppProps) {
+export function App({ apiBase }: AppProps) {
   const callKey = useCallKey();
   const { get: getKey, forget: forgetKey } = callKey;
+  const incoming = useIncomingCall();
+  const ringing = useRinging(apiBase, getKey);
+  // The call being answered (from a ringing notification), read at token time.
+  const answering = useRef<string | null>(null);
+  answering.current = incoming.call?.id ?? null;
   // The session asks for a token as soon as the page loads (to warm up the
   // connection). Only a tap on "Call my agent" may spend one: otherwise every
   // page load uses up the call server's limits, and a stale key fails silently.
@@ -41,10 +48,11 @@ export function App({ tokenEndpoint }: AppProps) {
         if (!key) throw new Error('Enter your call key first.');
         let response: Response;
         try {
-          response = await fetch(tokenEndpoint, {
+          const callId = answering.current;
+          response = await fetch(`${apiBase}/token`, {
             method: 'POST',
             headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' },
-            body: '{}',
+            body: JSON.stringify(callId ? { call_id: callId } : {}),
           });
         } catch {
           throw new Error("Can't reach the Pairline call server.");
@@ -57,7 +65,7 @@ export function App({ tokenEndpoint }: AppProps) {
         if (!response.ok) throw new Error(body.detail ?? `Call server error ${response.status}`);
         return { serverUrl: body.server_url, participantToken: body.participant_token };
       }),
-    [tokenEndpoint, getKey, forgetKey]
+    [apiBase, getKey, forgetKey]
   );
 
   const session = useSession(tokenSource);
@@ -68,6 +76,8 @@ export function App({ tokenEndpoint }: AppProps) {
       <main className="grid h-svh grid-cols-1 place-content-center">
         <ViewController
           callKey={callKey}
+          incoming={incoming}
+          ringing={ringing}
           onCallTapped={() => {
             callTapped.current = true;
           }}

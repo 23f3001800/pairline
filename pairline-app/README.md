@@ -17,6 +17,11 @@ Based on LiveKit's [agent-starter-react](https://github.com/livekit-examples/age
   the agent name is set on the server, not in the browser.
 - Pairline welcome screen, error messages and icons, no LiveKit header; web
   app manifest and service worker (`public/sw.js`) so it installs like an app.
+- Your agent can ring this device: **Let my agent ring this device** turns on
+  Web Push; `public/sw.js` shows the ringing notification and opens
+  `/?call=<id>&agent=…&reason=…` when tapped, where **Answer** joins the call
+  with the call's id. On iPhone and iPad, push works only from the app added
+  to the Home Screen (iOS 16.4 or later).
 
 ## Run it locally
 
@@ -32,8 +37,8 @@ cd pairline-app
 ../.venv/node-tools/node_modules/.bin/pnpm dev   # http://localhost:3000
 ```
 
-`NEXT_PUBLIC_PAIRLINE_TOKEN_URL` (see `.env.example`) points the app at the
-call server; it is baked in at build time. `pnpm build` writes the static site
+`NEXT_PUBLIC_PAIRLINE_API_URL` (see `.env.example`) points the app at the
+call server's API; it is baked in at build time. `pnpm build` writes the static site
 to `out/`.
 
 A phone can only use the microphone on https (or localhost), so calling from

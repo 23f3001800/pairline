@@ -1,8 +1,8 @@
 """Where the call agent reads agent sessions from.
 
-DaemonSource   the daemon over HTTP (the call agent runs on the laptop)
+DaemonSource   the daemon over HTTP: straight on the laptop, or through the
+               relay when the call agent runs somewhere else
 FixtureSource  recorded sessions, for tests
-(RelaySource comes next: the same two calls, through the relay)
 """
 
 import json
@@ -78,6 +78,10 @@ class DaemonSource:
 
     async def confirm(self, thread_id: str, reply: str) -> dict:
         return await self._post(f"/steering/{thread_id}/confirm", {"reply": reply})
+
+    async def answer_call(self, call_id: str) -> dict:
+        """You picked up a call from your agent: it resumes; returns the call."""
+        return await self._post(f"/calls/{call_id}/answer", {})
 
 
 class FixtureSource:

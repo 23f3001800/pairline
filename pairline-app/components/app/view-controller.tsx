@@ -7,6 +7,8 @@ import { useAgent, useSessionContext } from '@livekit/components-react';
 import { AgentSessionView_01 } from '@/components/agents-ui/blocks/agent-session-view-01';
 import { WelcomeView } from '@/components/app/welcome-view';
 import type { CallKey } from '@/hooks/useCallKey';
+import type { IncomingCall } from '@/hooks/useIncomingCall';
+import type { RingingState } from '@/hooks/useRinging';
 
 const MotionWelcomeView = motion.create(WelcomeView);
 const MotionSessionView = motion.create(AgentSessionView_01);
@@ -46,10 +48,12 @@ function callError(err: unknown): string {
 
 interface ViewControllerProps {
   callKey: CallKey;
+  incoming: { call: IncomingCall | null; clear: () => void };
+  ringing: { state: RingingState; error: string | null; enable: () => void };
   onCallTapped: () => void;
 }
 
-export function ViewController({ callKey, onCallTapped }: ViewControllerProps) {
+export function ViewController({ callKey, incoming, ringing, onCallTapped }: ViewControllerProps) {
   const { isConnected, start } = useSessionContext();
   const agent = useAgent();
   const { resolvedTheme } = useTheme();
@@ -63,9 +67,13 @@ export function ViewController({ callKey, onCallTapped }: ViewControllerProps) {
 
   // start() can stay pending while the session settles; once the call screen
   // is up (or the call has ended) the button must be usable again.
+  const { clear: clearIncoming } = incoming;
   useEffect(() => {
-    if (isConnected) setStarting(false);
-  }, [isConnected]);
+    if (isConnected) {
+      setStarting(false);
+      clearIncoming(); // answered: after the call, the screen is back to normal
+    }
+  }, [isConnected, clearIncoming]);
 
   async function call() {
     setError(null);
@@ -91,6 +99,9 @@ export function ViewController({ callKey, onCallTapped }: ViewControllerProps) {
           onSaveCallKey={callKey.save}
           onForgetCallKey={callKey.forget}
           onStartCall={call}
+          incoming={incoming.call}
+          onDecline={incoming.clear}
+          ringing={ringing}
           starting={starting}
           error={error}
         />

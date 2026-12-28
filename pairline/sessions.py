@@ -65,6 +65,9 @@ class Session:
     # Steering threads whose instruction the agent picked up; the next thing
     # the agent does is logged as their outcome.
     awaiting_outcome: list[str] = field(default_factory=list)
+    # Set while the agent waits on a call to you (pairline.calls): ringing,
+    # or missed and not called back. {"call_id", "reason", "state", "since"}
+    paused: dict | None = None
     on_action: Callable[["Session", dict], None] | None = field(
         default=None, repr=False
     )
@@ -88,6 +91,7 @@ class Session:
             "actions": list(self.actions),
             "pending_questions": [q.view() for q in self.questions.values()],
             "pending_instructions": list(self.instructions),
+            "paused": self.paused,
         }
 
 

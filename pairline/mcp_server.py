@@ -39,6 +39,7 @@ logging.basicConfig(
 logger = logging.getLogger("pairline.mcp")
 
 REQUEST_TIMEOUT_S = 10.0
+CALL_WAIT_S = 200.0  # two rings a minute apart, plus margin
 DAEMON_DOWN = (
     "The Pairline daemon isn't running. Start it with: uv run python -m pairline.daemon"
 )
@@ -124,7 +125,17 @@ def _validation_message(response: httpx.Response) -> str:
         return response.text
 
 
+PAUSED = (
+    'You are paused: your human missed a call about "{reason}". Don\'t change '
+    "anything. Call get_guidance every few minutes; you can go on once it no "
+    "longer says you are paused."
+)
+
+
 def _with_instructions(text: str, reply: dict) -> str:
+    paused = reply.get("paused")
+    if paused and paused.get("state") == "missed":
+        text = f"{text}\n\n{PAUSED.format(reason=paused['reason'])}"
     instructions = reply.get("instructions") or []
     if not instructions:
         return text
@@ -178,6 +189,8 @@ async def get_guidance() -> str:
     """
     reply = await _post("guidance", {})
     if not reply.get("instructions"):
+        if reply.get("paused"):
+            return _with_instructions("No new guidance yet.", reply)
         return "No new guidance. Carry on."
     return _with_instructions("Guidance from your human.", reply)
 
@@ -186,14 +199,35 @@ async def get_guidance() -> str:
 async def call_human(
     reason: str, urgency: Literal["low", "normal", "high"] = "normal"
 ) -> str:
-    """Ask for a person to step in: you're blocked, or something looks risky.
+    """Phone your human: you're blocked, or you need approval for something risky.
 
-    For now this only records the request; nobody is called yet.
+    Their phone rings with `reason` (one sentence: what you need and why). This
+    waits until they answer or the call is missed (it rings twice, a minute
+    apart, so up to about 2 minutes). Don't continue while it rings. If they
+    answer, they talk to Pairline's call agent and may send instructions:
+    call get_guidance next. If they miss it, you stay paused.
     """
-    reply = await _post("call_human", {"reason": reason, "urgency": urgency})
-    return _with_instructions(
-        f"Logged a {urgency}-urgency request for a human. Nobody is called yet.", reply
-    )
+    body = {
+        "reason": reason,
+        "urgency": urgency,
+        "idempotency_key": uuid.uuid4().hex,  # reused by the retry below
+    }
+    try:
+        reply = await _post("call_human", body, timeout_s=CALL_WAIT_S)
+    except (RuntimeError, httpx.TimeoutException):
+        # Same key: the daemon returns the call it already has, never a new ring.
+        reply = await _post("call_human", body, timeout_s=CALL_WAIT_S)
+    call = reply["call"]
+    if call["state"] == "answered":
+        text = (
+            "Your human answered the call. They may send instructions now: "
+            "call get_guidance, then follow them."
+        )
+    else:
+        text = f"Your human missed the call (it rang {call['rings']} times)."
+        if not call["delivered"]:
+            text += " No phone is set up to ring, so the call was only logged."
+    return _with_instructions(text, reply)
 
 
 if __name__ == "__main__":

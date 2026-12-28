@@ -21,7 +21,7 @@ supports them.
 | Relay to reach the laptop, local and on AWS | Built ([local](docs/relay-demo.md), [AWS](docs/relay-aws-demo.md)) |
 | Web app (PWA) with "Call my agent" | Built, local only ([demo](docs/app-demo.md)) |
 | Hosting the web app and call server on AWS (https, for phones) | Not started |
-| Agent calls you: `call_human` → Web Push → ringing on your phone | Not started (`call_human` only logs) |
+| Agent calls you: `call_human` → Web Push → ringing on your phone | Built, local ([demo](docs/ring-demo.md)); a real phone needs the hosting |
 | Single-use spoken "yes" checked on AgentCore Gateway | Not started |
 
 ## How it fits together
@@ -122,8 +122,8 @@ uv run python -m pairline.answer --say SESSION "Use SQLite"   # send an instruct
 
 `pairline/mcp_server.py` tools: `report_status(summary, step)`,
 `ask_human(question, options, timeout_s)`, `get_guidance()`,
-`call_human(reason, urgency)` (logged only for now). Every call goes to the
-daemon; instructions you queued come back in the reply. For Claude Code the
+`call_human(reason, urgency)` (rings your phone, see below). Every call goes
+to the daemon; instructions you queued come back in the reply. For Claude Code the
 daemon also tails the session transcript to list the agent's recent tool
 calls. `GET /sessions` shows everything.
 
@@ -199,6 +199,49 @@ set -a; . ./.env; set +a
 uv run python scripts/deploy_relay.py            # deploy; writes URLs + tokens to .env
 uv run python scripts/demo_relay_aws.py
 uv run python scripts/deploy_relay.py --delete   # remove everything
+```
+
+### Your agent calls you
+
+```text
+call_human ─► daemon ─► call server /api/ring ─► Web Push ─► your phone rings
+   (waits)     rings, 60 s, rings again, 60 s, missed       │ tap
+      ▲                                                     ▼
+      └──── answered: the agent resumes ◄── call agent ◄── the app, reason shown
+```
+
+- `pairline/calls.py` (in the daemon): one call per request. It rings, rings
+  again after a minute, then marks the call missed. The agent is paused from
+  the first ring; `call_human` returns when you answer or the call is missed.
+  A missed call keeps the agent paused (every tool reply says so) until you
+  call back from the missed-call notification.
+- One idempotency key per request: a retry, or the same reason from the same
+  agent while that call is open, never rings twice. The call server also
+  sends each ring key only once.
+- The reason leaves the laptop, so secrets in it are masked locally first.
+  The call agent checks it with the guardrail before reading it out.
+- `pairline/push.py` (in the call server): Web Push with VAPID keys. Only
+  subscriptions at the known browser push services are accepted. The daemon
+  rings with its own ring token, not the call key.
+- The app: **Let my agent ring this device** subscribes the phone; the
+  service worker shows a ringing notification (rings again on the second
+  ring, then "Missed call"); tapping it opens the app with the reason and an
+  **Answer** button. On iPhone, add the app to the Home Screen first.
+
+Set up (then restart the call server and the daemon):
+
+```sh
+uv run python -m pairline.push keys                # VAPID keys: call server's .env
+uv run python -m pairline.call_server ring-token   # token: daemon .env; hash: call server
+# daemon .env: PAIRLINE_RING_URL=http://127.0.0.1:7803 (the call server)
+```
+
+End-to-end check (real daemon, call server, service worker, app and call
+agent; the push service is a stand-in, since browsers under automation
+can't subscribe):
+
+```sh
+PLAYWRIGHT_BROWSERS_PATH=.venv/ms-playwright uv run python scripts/demo_ring.py
 ```
 
 ### Web app

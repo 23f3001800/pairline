@@ -76,11 +76,29 @@ async def test_queued_instructions_come_back_with_the_next_tool_reply(app):
     await server.report_status("Starting", "plan")
     app.state.store.add_instruction("test-session", "Use SQLite, not DynamoDB")
 
-    reply = await server.call_human("Need a decision", "low")
+    task = asyncio.create_task(server.call_human("Need a decision", "low"))
+    calls = app.state.calls
+    for _ in range(500):  # a broken call_human must fail, not hang
+        if calls.calls:
+            break
+        await asyncio.sleep(0.01)
+    calls.answer(next(iter(calls.calls)))
+    reply = await task
 
-    assert reply.startswith("Logged a low-urgency request")
+    assert reply.startswith("Your human answered the call.")
     assert "New instructions from your human" in reply
     assert "- Use SQLite, not DynamoDB" in reply
+
+
+async def test_a_missed_call_pauses_the_agent(app):
+    app.state.calls.ring_again_after_s = app.state.calls.give_up_after_s = 0.05
+    reply = await server.call_human("Approve deleting the old bucket?", "high")
+    assert reply.startswith("Your human missed the call (it rang 2 times).")
+    assert "No phone is set up" in reply
+    assert "You are paused" in reply
+
+    guidance = await server.get_guidance()
+    assert guidance.startswith("No new guidance yet.") and "You are paused" in guidance
 
 
 async def test_daemon_validation_errors_become_tool_errors(app):
