@@ -3,13 +3,14 @@ import Link from 'next/link';
 import { ArrowRightIcon, GithubLogoIcon } from '@phosphor-icons/react/dist/ssr';
 
 export const GITHUB = 'https://github.com/23f3001800/pairline';
-export const DOCS = `${GITHUB}#readme`;
+export const DOCS = '/docs';
 
 const NAV = [
   { href: '/#features', label: 'Features' },
   { href: '/#security', label: 'Security' },
   { href: '/pricing', label: 'Pricing' },
   { href: DOCS, label: 'Docs' },
+  { href: '/about', label: 'About' },
 ];
 
 /** Shared look for cards on the site's dark pages. */
@@ -119,13 +120,14 @@ const FOOTER = [
       { href: '/pricing', label: 'Pricing' },
       { href: '/#security', label: 'Security' },
       { href: '/call', label: 'Web app' },
+      { href: '/about', label: 'About' },
     ],
   },
   {
     title: 'Developers',
     links: [
       { href: '/setup', label: 'Set up' },
-      { href: DOCS, label: 'Documentation' },
+      { href: DOCS, label: 'User guide' },
       { href: GITHUB, label: 'Source code' },
       { href: `${GITHUB}/issues`, label: 'Report an issue' },
     ],

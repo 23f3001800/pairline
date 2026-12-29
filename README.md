@@ -4,10 +4,25 @@ Two-way voice and video calls between you and your coding agents. A plugin
 for any coding agent, through one MCP server plus hooks where an agent
 supports them.
 
-**Website:** https://dnda2xwqkrd5t.cloudfront.net · [set up](https://dnda2xwqkrd5t.cloudfront.net/setup) · [open the app](https://dnda2xwqkrd5t.cloudfront.net/call)
+**Website:** https://dnda2xwqkrd5t.cloudfront.net · [user guide](https://dnda2xwqkrd5t.cloudfront.net/docs) · [set up](https://dnda2xwqkrd5t.cloudfront.net/setup) · [open the app](https://dnda2xwqkrd5t.cloudfront.net/call)
+
+## Install (users)
+
+```sh
+uv tool install git+https://github.com/23f3001800/pairline   # no clone needed
+pairline install claude    # or gemini, cursor, copilot, codex: MCP server + hooks
+pairline up                # start the hub in the background
+pairline doctor            # check the hub, the relay and your agents
+```
+
+`pairline install` edits that agent's own settings, keeps a
+`.before-pairline` copy, and is safe to run again (`--dry-run` shows the
+changes). The laptop install is light: the call side (voice agent, call
+server, phone numbers) is the `pairline[call]` extra. Full guide:
+[/docs](https://dnda2xwqkrd5t.cloudfront.net/docs).
 
 - **You call your agent** from your phone: ask what it's doing, redirect it,
-  or show it a sketch or a bug on your camera or screen.
+  and watch what it does live (edits, commands, test results, diffs).
 - **Your agent calls you** when it's stuck or needs approval. Risky actions
   need a single-use spoken "yes", checked by a policy on AgentCore Gateway.
 
@@ -26,6 +41,8 @@ supports them.
 | Agent calls you: `call_human` → Web Push → ringing on your phone | Built, local ([demo](docs/ring-demo.md)); a real phone needs the hosting |
 | Approvals: risky commands wait for your spoken yes (any agent) | Built, local (`pairline/approval.py`, 27 tests) |
 | Phone calls through a partner number (Vobiz, Plivo, Twilio, ...), in and out | Code ready (`pairline/phone.py`, `scripts/setup_phone.py`, 13 tests); needs a partner number and LiveKit Cloud keys to try |
+| Live activity on the call: each tool call on your phone as it happens, diffs on tap | Built ([demo](docs/app-demo.md): a new tool call reached the phone in 1.8 s) |
+| Package and `pairline` command (`install`, `up`, `doctor`) | Built; not on PyPI yet (installs from GitHub) |
 | Single-use spoken "yes" checked on AgentCore Gateway | Not started |
 
 ## How it fits together
@@ -248,6 +265,29 @@ can't subscribe):
 ```sh
 PLAYWRIGHT_BROWSERS_PATH=.venv/ms-playwright uv run python scripts/demo_ring.py
 ```
+
+### Live activity: watch your agents on the call
+
+Each agent's after-tool hook (`pairline hook activity --agent X`, set up by
+`pairline install`) sends every finished tool call to the hub, which turns
+it into one short, masked line: "Edited src/db.py +12 −3", "Ran pytest: 41
+passed". Status reports, calls and approvals join the same feed
+(`pairline/activity.py`, `GET /activity/after/{seq}`).
+
+On a call, the Pairline assistant is the bridge (`pairline/live.py`): it
+polls the feed (through the relay when hosted) and sends new lines to your
+phone on the call's own data channel (text stream `pairline.activity`), and
+the approvals waiting for you (`pairline.approvals`). "View diff" asks it
+over LiveKit RPC (`pairline.diff`) for the session's git diff, masked and
+cut to fit. Nothing is pushed to any server of ours.
+
+| Agent | After-tool hook |
+|---|---|
+| Claude Code | PostToolUse (also delivers your instructions, as `claude_guidance` did) |
+| Gemini CLI | AfterTool |
+| Cursor | afterShellExecution, afterFileEdit |
+| Copilot CLI | postToolUse |
+| Codex and others | none: `report_status` and the Claude transcript only |
 
 ### Approvals: risky commands wait for your yes
 

@@ -225,21 +225,38 @@ function ApprovalVisual() {
   );
 }
 
-function ShowVisual() {
+function LiveVisual() {
+  const rows: [string, string, boolean | null][] = [
+    ['Edited src/db.py', '+12 −3 · View diff', true],
+    ['Ran uv run pytest -q', '41 passed', true],
+    ['Ran npm run build', 'running…', null],
+  ];
   return (
-    <div className="grid grid-cols-[1fr_auto] gap-4">
-      <div className="flex aspect-video items-center justify-center rounded-xl border border-dashed border-white/15 bg-[linear-gradient(135deg,rgba(31,213,249,0.08),transparent)]">
-        <div className="text-center">
-          <MonitorIcon weight="duotone" className="mx-auto size-10 text-[#1fd5f9]" />
-          <p className="mt-2 text-xs text-white/50">Sharing your screen</p>
-        </div>
+    <div>
+      <div className="mb-3 flex items-center justify-between text-xs">
+        <span className="text-white/50">claude-code · Live activity</span>
+        <span className="inline-flex items-center gap-1.5 text-emerald-300">
+          <span className="size-1.5 animate-pulse rounded-full bg-emerald-400" /> live
+        </span>
       </div>
-      <div className="flex w-28 flex-col justify-center gap-2 text-xs">
-        <p className="rounded-lg bg-white/[0.05] p-2">“See that red error? Fix it.”</p>
-        <p className="rounded-lg bg-[#1fd5f9]/10 p-2 text-[#9cecfd]">
-          Frame + words sent to claude-code
-        </p>
-      </div>
+      <ul className="divide-y divide-white/[0.06] rounded-xl border border-white/[0.06]">
+        {rows.map(([title, detail, ok]) => (
+          <li key={title} className="flex items-center gap-3 px-4 py-3">
+            {ok === null ? (
+              <span className="size-4 animate-spin rounded-full border-2 border-[#1fd5f9]/30 border-t-[#1fd5f9]" />
+            ) : (
+              <CheckCircleIcon weight="fill" className="size-4 text-emerald-400" />
+            )}
+            <div>
+              <p className="text-sm">{title}</p>
+              <p className="text-xs text-white/50">{detail}</p>
+            </div>
+          </li>
+        ))}
+      </ul>
+      <p className="mt-3 rounded-lg bg-white/[0.04] px-3 py-2 text-xs">
+        <span className="text-white/40">You · </span>“Why is the build taking so long?”
+      </p>
     </div>
   );
 }
@@ -409,11 +426,15 @@ export default function Landing() {
           visual={<ApprovalVisual />}
         />
         <FeatureRow
-          eyebrow="Video"
-          title="Show it, instead of describing it"
-          body="Turn on your camera to show a whiteboard sketch, or share your screen to point at a bug. The frame goes to the agent with what you said."
-          points={['Camera and screen share in the call', 'Works on phone and desktop browsers']}
-          visual={<ShowVisual />}
+          eyebrow="Live view"
+          title="Watch it work, from your phone"
+          body="On a call, your phone shows what your agents do as it happens: files edited, commands run, tests passed or failed. Tap any line for the diff or the output, and ask about what you see."
+          points={[
+            'Live timeline across all your agents',
+            'Diffs and output on tap, with secrets masked',
+            'Camera or screen share when you want to show it something',
+          ]}
+          visual={<LiveVisual />}
         />
         <FeatureRow
           flip

@@ -10,6 +10,7 @@ import {
   CopyIcon,
 } from '@phosphor-icons/react';
 import { CARD, DOCS, SiteShell } from '@/components/site/site-header';
+import { AGENT_SETUP, CHECK, INSTALL_PACKAGE, START } from '@/lib/install';
 import {
   COUNTRIES,
   type Country,
@@ -376,17 +377,31 @@ export function SetupView() {
               {step === 2 && (
                 <>
                   <p className="text-sm text-white/55">
-                    Clone Pairline and run <code className="font-mono text-white">uv sync</code> in
-                    it. Then add it to {saved.agent ?? 'your agent'}:
+                    Install Pairline once (it needs{' '}
+                    <a className="text-[#1fd5f9] hover:underline" href="https://docs.astral.sh/uv/">
+                      uv
+                    </a>
+                    ):
                   </p>
-                  <Copy text="git clone https://github.com/23f3001800/pairline && cd pairline && uv sync" />
+                  <Copy text={INSTALL_PACKAGE} />
+                  <p className="text-sm text-white/55">
+                    Then add it to {saved.agent ?? 'your agent'}. This sets up the MCP server and
+                    the hooks for approvals and live activity:
+                  </p>
+                  <Copy
+                    text={
+                      AGENT_SETUP.find(
+                        (a) => a.name === saved.agent || saved.agent?.startsWith(a.name)
+                      )?.line ?? 'pairline install claude'
+                    }
+                  />
                   {install && (
-                    <>
-                      <Copy text={install.line} />
-                      <p className="text-xs text-white/45">
-                        Approvals for risky commands: {install.approvals}
-                      </p>
-                    </>
+                    <p className="text-xs text-white/45">
+                      Approvals:{' '}
+                      {AGENT_SETUP.find((a) => saved.agent?.startsWith(a.name))?.approvals ??
+                        install.approvals}
+                      . Restart the agent afterwards.
+                    </p>
                   )}
                 </>
               )}
@@ -396,7 +411,9 @@ export function SetupView() {
                   <p className="text-sm text-white/55">
                     Start the hub. It listens only on your laptop and dials out to reach your phone.
                   </p>
-                  <Copy text="uv run python -m pairline.daemon" />
+                  <Copy text={START} />
+                  <p className="text-sm text-white/55">Check everything is connected:</p>
+                  <Copy text={CHECK} />
                   <p className="text-sm text-white/55">
                     Make the call key you’ll enter in the app:
                   </p>
