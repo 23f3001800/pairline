@@ -63,7 +63,15 @@ class PushRinger:
 
 
 def ringer_from_env() -> Ringer:
+    """The app (Web Push) and/or your phone (pairline/phone.py), as set up."""
+    from pairline.phone import Rings, phone_ringer_from_env
+
+    ringers: list[Ringer] = []
     url, token = os.getenv("PAIRLINE_RING_URL"), os.getenv("PAIRLINE_RING_TOKEN")
     if url and token:
-        return PushRinger(url, token)
-    return LogRinger()
+        ringers.append(PushRinger(url, token))
+    if (phone := phone_ringer_from_env()) is not None:
+        ringers.append(phone)
+    if not ringers:
+        return LogRinger()
+    return ringers[0] if len(ringers) == 1 else Rings(ringers)

@@ -25,6 +25,7 @@ supports them.
 | Hosting the website and call server on AWS (https, for phones) | Deployed: https://dnda2xwqkrd5t.cloudfront.net (landing `/`, app `/call`, setup `/setup`) |
 | Agent calls you: `call_human` → Web Push → ringing on your phone | Built, local ([demo](docs/ring-demo.md)); a real phone needs the hosting |
 | Approvals: risky commands wait for your spoken yes (any agent) | Built, local (`pairline/approval.py`, 27 tests) |
+| Phone calls through a partner number (Vobiz, Plivo, Twilio, ...), in and out | Code ready (`pairline/phone.py`, `scripts/setup_phone.py`, 13 tests); needs a partner number and LiveKit Cloud keys to try |
 | Single-use spoken "yes" checked on AgentCore Gateway | Not started |
 
 ## How it fits together
@@ -298,6 +299,25 @@ Daemon endpoints: `POST /approvals`, `GET /approvals`,
 `GET /approvals/{id}?wait=N`, `POST /approvals/{id}/decide`. On the call,
 the agent reads the command (`list_approvals`) and passes on your own words
 (`answer_approval`).
+
+### Phone calls (a number from a partner)
+
+Pairline doesn't sell numbers or do KYC. Sign up with a partner in your
+country (the website's `/setup` page lists them with prices), buy a number,
+create a SIP trunk there, and put its details in `.env` (see `.env.example`).
+Then `uv run python scripts/setup_phone.py` makes, in your LiveKit project:
+
+- an **outbound trunk**: when your agent calls you, each ring also dials
+  `PAIRLINE_PHONE_NUMBER`. The phone leg carries the call's id, so the call
+  agent answers it and reads the reason, as when you tap a notification.
+- an **inbound trunk** for your number that admits only your own phone, and a
+  **dispatch rule** that gives each caller a room with the call agent. The
+  call agent checks the caller's number again and hangs up on anyone else
+  before saying anything.
+
+Last step on the partner's side: point the number's inbound trunk at your
+LiveKit project's SIP URI. Indian numbers must keep calls in India
+(`PAIRLINE_SIP_COUNTRY=IN`, plus LiveKit's region pinning).
 
 ### Hosting on AWS (for your phone)
 

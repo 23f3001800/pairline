@@ -46,7 +46,7 @@ from livekit.plugins.google import beta as google_beta
 # import, and it must exist in the worker's main process.
 from livekit.plugins.turn_detector.english import EnglishModel
 
-from pairline import call_tools
+from pairline import call_tools, phone
 from pairline.frames import Frame, FrameWatcher, latest_video_frame_grabber
 from pairline.guard import Guard, guarded_text
 from pairline.sources import DaemonSource, SessionSource
@@ -380,11 +380,22 @@ async def pairline_call(ctx: JobContext) -> None:
     )
     source = DaemonSource()
     guard = Guard.from_env()
-    call = await incoming_call(ctx, source)
+    try:
+        call = await incoming_call(ctx, source)
+    except CallerNotAllowed as caller:
+        # Only your own numbers get through (the trunk checks too): hang up
+        # before saying anything about your agents.
+        logger.warning("hung up on a caller that isn't yours: %s", caller)
+        ctx.shutdown(reason="caller not allowed")
+        return
     agent = CallAgent(source, guard=guard, call=call)
     watch_video(ctx.room, agent.frames, agent.guard)
     await session.start(room=ctx.room, agent=agent)
     await session.say(await greeting(call, guard))
+
+
+class CallerNotAllowed(Exception):
+    """A phone number that isn't yours called the Pairline number."""
 
 
 async def incoming_call(ctx: JobContext, source: DaemonSource) -> dict | None:
@@ -395,6 +406,11 @@ async def incoming_call(ctx: JobContext, source: DaemonSource) -> dict | None:
     the paused agent.
     """
     participant = await ctx.wait_for_participant()
+    is_phone = participant.kind == rtc.ParticipantKind.PARTICIPANT_KIND_SIP
+    if not phone.caller_allowed(
+        dict(participant.attributes), is_phone, phone.allowed_numbers()
+    ):
+        raise CallerNotAllowed(participant.attributes.get("sip.phoneNumber", "?"))
     call_id = participant.attributes.get("pairline.call_id")
     if not call_id:
         return None
