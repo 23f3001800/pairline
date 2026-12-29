@@ -192,13 +192,19 @@ def upload_app(out: pathlib.Path, bucket: str) -> None:
             if key.startswith("_next/static/")
             else "no-cache"
         )
-        s3.put_object(
-            Bucket=bucket,
-            Key=key,
-            Body=path.read_bytes(),
-            ContentType=kind,
-            CacheControl=cache,
-        )
+        keys = [key]
+        # /setup must find setup.html: S3 has no "try .html", so store it twice.
+        if key.endswith(".html") and key not in ("index.html", "404.html"):
+            keys.append(key.removesuffix(".html"))
+        for name in keys:
+            keep.add(name)
+            s3.put_object(
+                Bucket=bucket,
+                Key=name,
+                Body=path.read_bytes(),
+                ContentType=kind,
+                CacheControl=cache,
+            )
     for page in s3.get_paginator("list_objects_v2").paginate(Bucket=bucket):
         for obj in page.get("Contents", []):
             if obj["Key"] not in keep:
