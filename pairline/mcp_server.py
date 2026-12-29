@@ -282,6 +282,10 @@ async def call_human(
     return _with_instructions(text, reply)
 
 
-if __name__ == "__main__":
+def main() -> None:
     logger.info("agent=%s session=%s", AGENT, SESSION_ID)
     mcp.run()  # stdio by default
+
+
+if __name__ == "__main__":
+    main()

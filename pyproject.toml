@@ -1,28 +1,57 @@
 [project]
 name = "pairline"
 version = "0.1.0"
+description = "Voice and video calls between you and your coding agents: an MCP server, hooks and a small hub for your laptop."
+readme = "README.md"
 requires-python = ">=3.12"
+keywords = ["mcp", "coding-agent", "claude-code", "voice", "approvals"]
+classifiers = [
+    "Programming Language :: Python :: 3",
+    "Environment :: Console",
+    "Topic :: Software Development",
+]
+# What runs on your laptop: the hub (daemon), the MCP server and the hooks.
 dependencies = [
     "boto3>=1.42",
     "fastapi>=0.168.3",
-    "google-genai>=3.12.0",
     "httpx>=0.28",
     "langchain-aws>=1.10.2",
     "langgraph>=1.3.5",
     "langgraph-checkpoint-sqlite>=3.2.0",
-    "livekit-agents[aws,google,langchain,silero,turn-detector]>=1.8",
-    "livekit-api>=1.1.1",
-    "pillow>=11",
-    "pywebpush>=2.5.0",
+    "mcp>=2.4",
     "uvicorn>=0.58.0",
     "websockets>=17.4",
 ]
 
+[project.optional-dependencies]
+# The call side: the voice agent, the call server, phone numbers, Web Push.
+call = [
+    "google-genai>=3.12.0",
+    "livekit-agents[aws,google,langchain,silero,turn-detector]>=1.8",
+    "livekit-api>=1.1.1",
+    "pillow>=11",
+    "pywebpush>=2.5.0",
+]
+
+[project.scripts]
+pairline = "pairline.cli:main"
+
+[project.urls]
+Homepage = "https://dnda2xwqkrd5t.cloudfront.net"
+Source = "https://github.com/23f3001800/pairline"
+
+[build-system]
+requires = ["hatchling>=1.27"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["pairline"]
+
 [dependency-groups]
 dev = [
+    "pairline[call]",
     "langgraph-cli[inmem]>=0.5.2",
     "mangum==0.19.0",
-    "mcp>=2.4",
     "playwright>=1.66.1",
     "pre-commit>=4.7.0",
     "pytest>=9.2.0",

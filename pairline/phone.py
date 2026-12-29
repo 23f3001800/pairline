@@ -32,7 +32,8 @@ from collections.abc import Callable
 
 from livekit import api
 
-from pairline.calls import Call, Ringer, RingKind
+from pairline.calls import Call, RingKind
+from pairline.ring import Rings  # noqa: F401  (re-exported)
 
 logger = logging.getLogger("pairline.phone")
 E164 = re.compile(r"^\+[1-9]\d{6,14}$")
@@ -113,22 +114,6 @@ class PhoneRinger:
             await lk.aclose()
         logger.info("dialling your phone for call %s (ring %d)", call.id, n)
         return 1
-
-
-class Rings:
-    """Several ringers at once (app and phone): each failure stays its own."""
-
-    def __init__(self, ringers: list[Ringer]) -> None:
-        self.ringers = ringers
-
-    async def ring(self, call: Call, kind: RingKind, n: int) -> int:
-        sent = 0
-        for ringer in self.ringers:
-            try:
-                sent += await ringer.ring(call, kind, n)
-            except Exception:
-                logger.exception("%s failed", type(ringer).__name__)
-        return sent
 
 
 def phone_ringer_from_env() -> PhoneRinger | None:
