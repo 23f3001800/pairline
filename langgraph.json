@@ -1,0 +1,8 @@
+{
+  "dependencies": ["."],
+  "graphs": {
+    "steering": "./pairline/studio.py:steering_graph",
+    "approval": "./pairline/studio.py:approval_graph"
+  },
+  "env": {}
+}
