@@ -1,17 +1,16 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { useTheme } from 'next-themes';
 import { AnimatePresence, motion } from 'motion/react';
-import { useAgent, useSessionContext } from '@livekit/components-react';
-import { AgentSessionView_01 } from '@/components/agents-ui/blocks/agent-session-view-01';
+import { useSessionContext } from '@livekit/components-react';
+import { CallView } from '@/components/app/call-view';
 import { WelcomeView } from '@/components/app/welcome-view';
 import type { CallKey } from '@/hooks/useCallKey';
 import type { IncomingCall } from '@/hooks/useIncomingCall';
 import type { RingingState } from '@/hooks/useRinging';
 
 const MotionWelcomeView = motion.create(WelcomeView);
-const MotionSessionView = motion.create(AgentSessionView_01);
+const MotionCallView = motion.create(CallView);
 
 const VIEW_MOTION_PROPS = {
   variants: {
@@ -55,8 +54,6 @@ interface ViewControllerProps {
 
 export function ViewController({ callKey, incoming, ringing, onCallTapped }: ViewControllerProps) {
   const { isConnected, start } = useSessionContext();
-  const agent = useAgent();
-  const { resolvedTheme } = useTheme();
   const [error, setError] = useState<string | null>(null);
   const [starting, setStarting] = useState(false);
   // Phones' browsers can't share the screen; show that button only where it works.
@@ -108,14 +105,9 @@ export function ViewController({ callKey, incoming, ringing, onCallTapped }: Vie
       )}
       {/* Session view */}
       {isConnected && (
-        <MotionSessionView
+        <MotionCallView
           key="session-view"
           {...VIEW_MOTION_PROPS}
-          preConnectMessage={
-            agent.isConnected
-              ? 'Pairline is listening. Ask what your agent is doing.'
-              : 'Calling your agent…'
-          }
           controls={{
             leave: true,
             microphone: true,
@@ -123,8 +115,6 @@ export function ViewController({ callKey, incoming, ringing, onCallTapped }: Vie
             camera: true,
             screenShare: canShareScreen,
           }}
-          isPreConnectBufferEnabled={true}
-          themeMode={resolvedTheme === 'dark' ? 'dark' : 'light'}
           className="fixed inset-0"
         />
       )}

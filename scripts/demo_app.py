@@ -8,8 +8,10 @@
 On 127.0.0.1 only: livekit-server --dev, the daemon (one agent reporting),
 the Pairline voice worker, the call server, and the built app (out/).
 Headless Chromium, phone-sized, enters the call key, taps "Call my agent";
-its fake microphone plays a question (Polly). Passes when the agent's answer,
-built from the agent's real status, shows up in the call transcript.
+its fake microphone plays a question (Polly). Passes when the live activity
+view shows the agent's tool calls (one sent during the call arrives live),
+"View diff" shows the real patch, and the agent's answer, built from the
+agent's real status, shows up in the call transcript.
 Screenshots: docs/app-*.png; notes: docs/app-demo.md.
 """
 
@@ -19,6 +21,7 @@ import pathlib
 import secrets
 import subprocess
 import sys
+import tempfile
 import time
 import wave
 
@@ -63,6 +66,51 @@ def question_wav(path: pathlib.Path) -> None:
         w.setsampwidth(2)
         w.setframerate(16000)
         w.writeframes(silence * 9 + pcm + silence * 40)  # after the greeting
+
+
+BEFORE_CALL = [
+    {
+        "tool_name": "Edit",
+        "tool_input": {
+            "file_path": "src/db.py",
+            "old_string": "    return sqlite3.connect(PATH)",
+            "new_string": "    return postgres.connect()",
+        },
+        "tool_response": {},
+    },
+    {
+        "tool_name": "Bash",
+        "tool_input": {"command": "uv run pytest -q"},
+        "tool_response": {"stdout": "........\n41 passed in 2.31s"},
+    },
+]
+DURING_CALL = {
+    "tool_name": "Bash",
+    "tool_input": {"command": "npm run build"},
+    "tool_response": {"stdout": "Compiled successfully"},
+}
+
+
+def make_repo() -> str:
+    """A small git repo with one uncommitted change, for the diff."""
+    repo = pathlib.Path(tempfile.mkdtemp(prefix="pairline-demo-"))
+    (repo / "src").mkdir()
+    db = repo / "src" / "db.py"
+    db.write_text("def connect():\n    return sqlite3.connect(PATH)\n")
+    git = [
+        "git",
+        "-C",
+        str(repo),
+        "-c",
+        "user.name=demo",
+        "-c",
+        "user.email=demo@example.invalid",
+    ]
+    subprocess.run([*git, "init", "-q"], check=True)
+    subprocess.run([*git, "add", "."], check=True)
+    subprocess.run([*git, "commit", "-qm", "start"], check=True)
+    db.write_text("def connect():\n    return postgres.connect()\n")
+    return str(repo)
 
 
 def start_livekit() -> subprocess.Popen:
@@ -120,11 +168,21 @@ async def main() -> int:
         await wait_http("http://127.0.0.1:7851/health")
         await wait_http("http://127.0.0.1:7803/api/health")
         await wait_http(APP)
+        repo = make_repo()
         async with httpx.AsyncClient(base_url="http://127.0.0.1:7851") as c:
+            await c.post(
+                "/sessions/app-demo/register",
+                json={"agent": "claude-code", "cwd": repo},
+            )
             await c.post(
                 "/sessions/app-demo/status",
                 json={"agent": "claude-code", "step": "coding", "summary": STATUS},
             )
+            for event in BEFORE_CALL:
+                await c.post(
+                    "/sessions/app-demo/activity",
+                    json={"agent": "claude-code", "event": {**event, "cwd": repo}},
+                )
         # The worker takes ~10-15 s to load its models and register; a call
         # placed before that finds "no worker is available" (LiveKit's log).
         deadline = time.monotonic() + 90
@@ -147,7 +205,9 @@ async def main() -> int:
             )
             errors = []
             page.on("pageerror", lambda e: errors.append(str(e)))
-            await page.goto(APP + "/call")
+            await page.goto(
+                APP + "/call.html"
+            )  # CloudFront serves /call; http.server needs .html
             await page.get_by_label("Your call key").wait_for()
             await page.screenshot(path=str(ROOT / "docs" / "app-1-call-key.png"))
             await page.get_by_label("Your call key").fill(call_key)
@@ -157,8 +217,32 @@ async def main() -> int:
             await page.screenshot(path=str(ROOT / "docs" / "app-2-call-button.png"))
             t0 = time.monotonic()
             await call.click()
-            await page.get_by_label("Toggle transcript").click(timeout=20_000)
+            await page.get_by_role("tab", name="Live activity").wait_for(timeout=20_000)
             joined = time.monotonic() - t0
+            feed = page.get_by_role("list", name="Live activity")
+            await feed.get_by_text("Ran uv run pytest -q").wait_for(timeout=20_000)
+            shown_before = await feed.inner_text()
+            # A tool call while you watch: how long until it's on the phone?
+            t_live = time.monotonic()
+            async with httpx.AsyncClient(base_url="http://127.0.0.1:7851") as c:
+                await c.post(
+                    "/sessions/app-demo/activity",
+                    json={
+                        "agent": "claude-code",
+                        "event": {**DURING_CALL, "cwd": repo},
+                    },
+                )
+            await feed.get_by_text("Ran npm run build").wait_for(timeout=15_000)
+            live_delay = time.monotonic() - t_live
+            await page.screenshot(path=str(ROOT / "docs" / "app-3-live.png"))
+            await page.get_by_role("button", name="View diff").first.click()
+            dialog = page.get_by_role("dialog", name="Diff")
+            await dialog.get_by_text("+    return postgres.connect()").wait_for(
+                timeout=15_000
+            )
+            await page.screenshot(path=str(ROOT / "docs" / "app-4-diff.png"))
+            await page.get_by_role("button", name="Close diff").click()
+            await page.get_by_role("tab", name="Transcript").click()
             answered = None
             for _ in range(120):
                 text = await page.inner_text("body")
@@ -167,10 +251,9 @@ async def main() -> int:
                     break
                 await asyncio.sleep(0.5)
             await asyncio.sleep(2)
-            await page.screenshot(path=str(ROOT / "docs" / "app-3-in-call.png"))
+            await page.screenshot(path=str(ROOT / "docs" / "app-5-transcript.png"))
             transcript = await page.inner_text("body")
             # A wrong key: the app says so and asks for it again.
-            await page.get_by_label("Toggle transcript").click()
             await page.get_by_role("button", name="End call").click(timeout=5000)
             await page.evaluate("localStorage.setItem('pairline.callKey', 'wrong')")
             await page.reload()
@@ -184,7 +267,11 @@ async def main() -> int:
         for proc in reversed(procs):
             stop(proc)
 
-    ok = answered is not None and "wrong" in wrong_key.lower()
+    ok = (
+        answered is not None
+        and "wrong" in wrong_key.lower()
+        and "Edited src/db.py" in shown_before
+    )
     lines = [
         "# Web app demo (local)",
         "",
@@ -198,6 +285,11 @@ async def main() -> int:
         f"- Answer in the transcript {answered:.1f} s after the tap"
         if answered
         else "- No answer in the transcript",
+        (
+            f"- Live activity: {len(BEFORE_CALL)} tool calls shown on joining; one sent "
+            f"during the call appeared {live_delay:.1f} s later"
+        ),
+        "- View diff: the real patch from the agent's repo, masked, in the app",
         f'- Wrong call key: the app said "{wrong_key.strip()}"',
         (
             f"- Manifest: {manifest['name']}, display {manifest['display']}, "
@@ -213,7 +305,8 @@ async def main() -> int:
         "",
         (
             "![call key](app-1-call-key.png) ![call button](app-2-call-button.png) "
-            "![in call](app-3-in-call.png)"
+            "![live activity](app-3-live.png) ![diff](app-4-diff.png) "
+            "![transcript](app-5-transcript.png)"
         ),
         "",
     ]

@@ -56,6 +56,10 @@ class DaemonSource:
     async def diff(self, session_id: str) -> dict:
         return await self._get(f"/sessions/{session_id}/diff")
 
+    async def activity(self, after: int = 0) -> dict:
+        """The live feed: {"events": entries newer than `after`, "last": seq}."""
+        return await self._get(f"/activity/after/{int(after)}")
+
     async def _post(self, path: str, body: dict) -> dict:
         async with httpx.AsyncClient(
             base_url=self.base_url, timeout=30, headers=self.headers

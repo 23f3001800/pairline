@@ -57,7 +57,7 @@ from langgraph.checkpoint.sqlite.aio import AsyncSqliteSaver
 from langgraph.types import Command
 from pydantic import AfterValidator, BaseModel, Field, StringConstraints
 
-from pairline import approval, steering
+from pairline import activity, approval, steering
 from pairline.calls import Call, CallBook
 from pairline.gitdiff import diff_report
 from pairline.sessions import Session, SessionStore, UnknownQuestion
@@ -84,6 +84,14 @@ class AgentRequest(BaseModel):
     agent: Annotated[
         str, StringConstraints(strip_whitespace=True, min_length=1, max_length=64)
     ]
+
+
+class ActivityIn(AgentRequest):
+    """One finished tool call, as the agent's after-tool hook saw it."""
+
+    event: dict
+    # Claude Code's hook also hands the agent new instructions (claude_guidance).
+    take_guidance: bool = False
 
 
 class RegisterIn(AgentRequest):
@@ -381,7 +389,21 @@ def create_app(
             background.add(task)
             task.add_done_callback(background.discard)
 
-    store.on_action = on_agent_action
+    feed = activity.Feed()
+    app.state.feed = feed
+
+    def on_action(session: Session, action: dict) -> None:
+        entry = activity.from_action(action)
+        if entry is not None:
+            feed.add(
+                session.id,
+                session.agent,
+                entry,
+                source=action.get("source", "pairline"),
+            )
+        on_agent_action(session, action)
+
+    store.on_action = on_action
 
     def start_tail(session_id: str, path: str) -> None:
         old = tails.pop(session_id, None)
@@ -587,6 +609,27 @@ def create_app(
         return await resume_approval(
             thread_id, {"reply": body.reply, "hash": body.hash}
         )
+
+    @app.post("/sessions/{session_id}/activity")
+    async def report_activity(session_id: str, body: ActivityIn) -> dict:
+        """An agent's hook: a tool call finished. Joins the live feed."""
+        session = store.get_or_create(session_id, body.agent)
+        entry = activity.describe(body.agent, body.event, session.cwd)
+        if entry is not None:
+            feed.add(session_id, session.agent, entry, source="hook")
+            session.record_action("activity", entry["title"], source="hook")
+        return {
+            "recorded": entry is not None,
+            "paused": session.paused,
+            "instructions": store.take_instructions(session_id)
+            if body.take_guidance
+            else [],
+        }
+
+    @app.get("/activity/after/{seq}")
+    async def activity_after(seq: int) -> dict:
+        """Feed entries newer than seq (0 for the latest); poll with the last one."""
+        return {"events": feed.after(seq), "last": feed.seq}
 
     @app.get("/sessions")
     async def sessions() -> list[dict]:

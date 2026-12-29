@@ -33,6 +33,7 @@ ALLOWED = [
     ("GET", re.compile(r"/health")),
     ("GET", re.compile(r"/sessions")),
     ("GET", re.compile(r"/sessions/[A-Za-z0-9_.-]{1,100}/diff")),
+    ("GET", re.compile(r"/activity/after/\d{1,12}")),
     ("POST", re.compile(r"/steering")),
     ("GET", re.compile(r"/steering/[A-Za-z0-9_-]{1,100}")),
     ("POST", re.compile(r"/steering/[A-Za-z0-9_-]{1,100}/confirm")),

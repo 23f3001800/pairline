@@ -46,7 +46,7 @@ from livekit.plugins.google import beta as google_beta
 # import, and it must exist in the worker's main process.
 from livekit.plugins.turn_detector.english import EnglishModel
 
-from pairline import call_tools, phone
+from pairline import call_tools, live, phone
 from pairline.frames import Frame, FrameWatcher, latest_video_frame_grabber
 from pairline.guard import Guard, guarded_text
 from pairline.sources import DaemonSource, SessionSource
@@ -391,6 +391,13 @@ async def pairline_call(ctx: JobContext) -> None:
     agent = CallAgent(source, guard=guard, call=call)
     watch_video(ctx.room, agent.frames, agent.guard)
     await session.start(room=ctx.room, agent=agent)
+    # Your phone shows what your agents are doing, live, while you talk.
+    feed = live.attach(ctx.room, source)
+
+    async def stop_feed(*_) -> None:
+        feed.cancel()
+
+    ctx.add_shutdown_callback(stop_feed)
     await session.say(await greeting(call, guard))
 
 
