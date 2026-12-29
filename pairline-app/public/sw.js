@@ -1,8 +1,8 @@
 // Pairline service worker: keeps the app shell so it opens like an app.
 // Calls themselves (token server, LiveKit) always go to the network and are
 // never cached; only this site's own pages and build files are.
-const CACHE = 'pairline-v2';
-const SHELL = ['/', '/manifest.webmanifest', '/icons/icon-192.png'];
+const CACHE = 'pairline-v3';
+const SHELL = ['/', '/call', '/manifest.webmanifest', '/icons/icon-192.png'];
 
 self.addEventListener('install', (event) => {
   event.waitUntil(caches.open(CACHE).then((cache) => cache.addAll(SHELL)));
@@ -46,11 +46,11 @@ self.addEventListener('fetch', (event) => {
         .then((response) => {
           if (response.ok) {
             const copy = response.clone();
-            caches.open(CACHE).then((cache) => cache.put('/', copy));
+            caches.open(CACHE).then((cache) => cache.put(url.pathname, copy));
           }
           return response;
         })
-        .catch(() => caches.match('/'))
+        .catch(() => caches.match(url.pathname).then((hit) => hit || caches.match('/call')))
     );
   }
 });
@@ -66,7 +66,7 @@ function callUrl(message) {
     reason: message.reason,
   });
   if (message.kind === 'missed') params.set('missed', '1');
-  return `/?${params}`;
+  return `/call?${params}`;
 }
 
 self.addEventListener('push', (event) => {
@@ -97,10 +97,14 @@ self.addEventListener('push', (event) => {
 
 self.addEventListener('notificationclick', (event) => {
   event.notification.close();
-  const url = event.notification.data?.url || '/';
+  const url = event.notification.data?.url || '/call';
   event.waitUntil(
     self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((windows) => {
-      const open = windows.find((w) => new URL(w.url).origin === self.location.origin);
+      // An open call screen takes the call in place; otherwise open it.
+      const open = windows.find((w) => {
+        const at = new URL(w.url);
+        return at.origin === self.location.origin && at.pathname === '/call';
+      });
       if (open) {
         open.postMessage({ type: 'pairline-call', url });
         return open.focus();

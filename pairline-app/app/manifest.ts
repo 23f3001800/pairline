@@ -7,7 +7,7 @@ export default function manifest(): MetadataRoute.Manifest {
     name: 'Pairline',
     short_name: 'Pairline',
     description: 'Call your coding agent: ask what it is doing, redirect it, show it a sketch.',
-    start_url: '/',
+    start_url: '/call',
     scope: '/',
     display: 'standalone',
     orientation: 'portrait',

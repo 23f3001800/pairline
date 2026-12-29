@@ -4,6 +4,8 @@ Two-way voice and video calls between you and your coding agents. A plugin
 for any coding agent, through one MCP server plus hooks where an agent
 supports them.
 
+**Website:** https://dnda2xwqkrd5t.cloudfront.net · [set up](https://dnda2xwqkrd5t.cloudfront.net/setup) · [open the app](https://dnda2xwqkrd5t.cloudfront.net/call)
+
 - **You call your agent** from your phone: ask what it's doing, redirect it,
   or show it a sketch or a bug on your camera or screen.
 - **Your agent calls you** when it's stuck or needs approval. Risky actions
@@ -20,7 +22,7 @@ supports them.
 | Guardrail: secrets masked, prompt attacks withheld | Built ([report](docs/guardrail-report.md)) |
 | Relay to reach the laptop, local and on AWS | Built ([local](docs/relay-demo.md), [AWS](docs/relay-aws-demo.md)) |
 | Web app (PWA) with "Call my agent", and a setup page | Built ([demo](docs/app-demo.md), [setup](docs/setup-1-app-only.png)) |
-| Hosting the web app and call server on AWS (https, for phones) | Deployed: https://dnda2xwqkrd5t.cloudfront.net (setup page: `/setup`) |
+| Hosting the website and call server on AWS (https, for phones) | Deployed: https://dnda2xwqkrd5t.cloudfront.net (landing `/`, app `/call`, setup `/setup`) |
 | Agent calls you: `call_human` → Web Push → ringing on your phone | Built, local ([demo](docs/ring-demo.md)); a real phone needs the hosting |
 | Approvals: risky commands wait for your spoken yes (any agent) | Built, local (`pairline/approval.py`, 27 tests) |
 | Single-use spoken "yes" checked on AgentCore Gateway | Not started |

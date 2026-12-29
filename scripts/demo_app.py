@@ -147,7 +147,7 @@ async def main() -> int:
             )
             errors = []
             page.on("pageerror", lambda e: errors.append(str(e)))
-            await page.goto(APP)
+            await page.goto(APP + "/call")
             await page.get_by_label("Your call key").wait_for()
             await page.screenshot(path=str(ROOT / "docs" / "app-1-call-key.png"))
             await page.get_by_label("Your call key").fill(call_key)

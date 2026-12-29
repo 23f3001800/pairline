@@ -215,7 +215,7 @@ async def main() -> int:
                 lambda e: registrations.extend(e["registrations"]),
             )
             await push.cdp.send("ServiceWorker.enable")
-            await page.goto(APP)
+            await page.goto(APP + "/call")
             await page.get_by_label("Your call key").fill(call_key)
             await page.get_by_role("button", name="Save on this device").click()
             await page.evaluate("navigator.serviceWorker.ready")
@@ -304,7 +304,7 @@ async def main() -> int:
             retry = await call_human_nowait(daemon, agent, ANSWER_REASON, "demo-key-2")
             await page.goto(
                 APP
-                + "/?"
+                + "/call?"
                 + str(
                     httpx.QueryParams(
                         {
