@@ -1,6 +1,7 @@
 'use client';
 
 import { useState } from 'react';
+import Link from 'next/link';
 import { BellRingingIcon, PhoneCallIcon, PhoneIncomingIcon } from '@phosphor-icons/react/dist/ssr';
 import { Button } from '@/components/ui/button';
 import type { IncomingCall } from '@/hooks/useIncomingCall';
@@ -157,6 +158,13 @@ export const WelcomeView = ({
             {error}
           </p>
         )}
+
+        <Link
+          href="/setup"
+          className="text-muted-foreground mt-10 text-xs underline underline-offset-4"
+        >
+          Set up Pairline: country, phone number or app, install
+        </Link>
       </section>
     </div>
   );
