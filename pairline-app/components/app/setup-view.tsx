@@ -2,8 +2,14 @@
 
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
-import { SiteFooter, SiteHeader } from '@/components/site/site-header';
-import { Button } from '@/components/ui/button';
+import {
+  ArrowLeftIcon,
+  ArrowRightIcon,
+  ArrowSquareOutIcon,
+  CheckIcon,
+  CopyIcon,
+} from '@phosphor-icons/react';
+import { CARD, DOCS, SiteShell } from '@/components/site/site-header';
 import {
   COUNTRIES,
   type Country,
@@ -18,7 +24,14 @@ import {
 // exist. Nothing here is sent anywhere.
 const STORE = 'pairline.setup';
 
-type Saved = { country?: string; way?: Way; partner?: string; number?: string };
+type Saved = {
+  agent?: string;
+  country?: string;
+  way?: Way;
+  partner?: string;
+  number?: string;
+  step?: number;
+};
 
 function load(): Saved {
   try {
@@ -28,39 +41,91 @@ function load(): Saved {
   }
 }
 
-function Step({ n, title, children }: { n: number; title: string; children: React.ReactNode }) {
-  return (
-    <section className="border-border flex flex-col gap-3 rounded-lg border p-5" aria-label={title}>
-      <h2 className="text-lg font-semibold">
-        <span className="text-muted-foreground mr-2">{n}.</span>
-        {title}
-      </h2>
-      {children}
-    </section>
-  );
-}
+const STEPS = [
+  { title: 'Your agent', detail: 'Which coding agent you use' },
+  { title: 'How you’re reached', detail: 'Country, then app or phone number' },
+  { title: 'Install the plugin', detail: 'One line in your agent' },
+  { title: 'Start Pairline', detail: 'The hub on your laptop' },
+  { title: 'Take a call', detail: 'Open the app and get rung' },
+];
+
+const E164 = /^\+[1-9]\d{6,14}$/;
 
 function Copy({ text }: { text: string }) {
   const [done, setDone] = useState(false);
   return (
-    <div className="bg-muted flex items-start gap-2 rounded-md p-3">
-      <code className="flex-1 font-mono text-xs break-all">{text}</code>
-      <Button
-        size="xs"
-        variant="outline"
+    <div className="flex items-start gap-3 rounded-xl border border-white/[0.08] bg-black/40 p-4">
+      <code className="flex-1 font-mono text-[13px] leading-relaxed break-all text-[#9cecfd]">
+        {text}
+      </code>
+      <button
+        type="button"
+        aria-label="Copy"
+        className="shrink-0 rounded-md border border-white/10 px-2 py-1 text-xs text-white/70 hover:bg-white/5"
         onClick={() => {
           navigator.clipboard?.writeText(text);
           setDone(true);
           setTimeout(() => setDone(false), 1500);
         }}
       >
-        {done ? 'Copied' : 'Copy'}
-      </Button>
+        {done ? <CheckIcon /> : <CopyIcon />}
+      </button>
     </div>
   );
 }
 
-const E164 = /^\+[1-9]\d{6,14}$/;
+function Choice({
+  active,
+  onClick,
+  title,
+  detail,
+  badge,
+  role = 'radio',
+}: {
+  active: boolean;
+  onClick: () => void;
+  title: string;
+  detail?: string;
+  badge?: string;
+  role?: string;
+}) {
+  return (
+    <button
+      type="button"
+      role={role}
+      aria-checked={active}
+      onClick={onClick}
+      className={`flex w-full items-start gap-3 rounded-xl border p-4 text-left transition ${
+        active
+          ? 'border-[#1fd5f9]/60 bg-[#1fd5f9]/[0.06]'
+          : 'border-white/[0.08] hover:border-white/20 hover:bg-white/[0.03]'
+      }`}
+    >
+      <span
+        className={`mt-0.5 flex size-5 shrink-0 items-center justify-center rounded-full border ${
+          active ? 'border-[#1fd5f9] bg-[#1fd5f9] text-[#05080f]' : 'border-white/25'
+        }`}
+      >
+        {active && <CheckIcon weight="bold" className="size-3" />}
+      </span>
+      <span className="flex-1">
+        <span className="text-sm font-medium">{title}</span>
+        {badge && (
+          <span
+            className={`ml-2 rounded-full px-2 py-0.5 text-[11px] ${
+              badge === 'recommended'
+                ? 'bg-[#1fd5f9]/15 text-[#1fd5f9]'
+                : 'bg-white/[0.06] text-white/50'
+            }`}
+          >
+            {badge}
+          </span>
+        )}
+        {detail && <span className="mt-1 block text-sm text-white/55">{detail}</span>}
+      </span>
+    </button>
+  );
+}
 
 export function SetupView() {
   const [saved, setSaved] = useState<Saved>({});
@@ -78,203 +143,310 @@ export function SetupView() {
     localStorage.setItem(STORE, JSON.stringify(next));
   };
 
+  const step = saved.step ?? 0;
   const country: Country | undefined =
     saved.country === 'other' ? OTHER_COUNTRY : COUNTRIES.find((c) => c.code === saved.country);
   const way = saved.way;
   const numberOk = E164.test(draftNumber.replace(/[\s-]/g, ''));
+  const install = INSTALL.find((i) => i.agent === saved.agent);
+
+  const canNext = [
+    Boolean(saved.agent),
+    Boolean(country && way && way !== 'whatsapp'),
+    true,
+    true,
+    false,
+  ][step];
 
   return (
-    <>
-      <SiteHeader />
-      <main className="mx-auto flex max-w-2xl flex-col gap-5 px-4 py-10">
-        <header className="flex flex-col gap-2">
-          <h1 className="text-2xl font-bold">Set up Pairline</h1>
-          <p className="text-muted-foreground text-sm">
-            Pairline adds voice and video calls to your coding agent. You call it to ask what it’s
-            doing or to change the plan; it calls you when it’s stuck or needs your yes.
+    <SiteShell>
+      <div className="mx-auto max-w-6xl px-6 py-14 md:py-20">
+        <div className="flex flex-col justify-between gap-4 md:flex-row md:items-end">
+          <div>
+            <p className="text-xs font-semibold tracking-[0.18em] text-[#1fd5f9] uppercase">
+              Set up
+            </p>
+            <h1 className="mt-3 text-4xl font-semibold tracking-tight">Set up Pairline</h1>
+            <p className="mt-2 text-white/55">
+              About ten minutes. Your choices stay in this browser.
+            </p>
+          </div>
+          <p className="text-sm text-white/50">
+            Step {step + 1} of {STEPS.length}
           </p>
-        </header>
+        </div>
+        <div className="mt-6 grid grid-cols-5 gap-2" aria-hidden="true">
+          {STEPS.map((s, i) => (
+            <span
+              key={s.title}
+              className={`h-1 rounded-full ${i <= step ? 'bg-[#1fd5f9]' : 'bg-white/10'}`}
+            />
+          ))}
+        </div>
 
-        <Step n={1} title="Where are you?">
-          <label className="flex flex-col gap-1 text-sm">
-            Country
-            <select
-              className="border-input bg-background rounded-md border px-3 py-2"
-              value={saved.country ?? ''}
-              onChange={(e) => update({ country: e.target.value, partner: undefined })}
-            >
-              <option value="" disabled>
-                Choose your country
-              </option>
-              {COUNTRIES.map((c) => (
-                <option key={c.code} value={c.code}>
-                  {c.name} ({c.dial})
-                </option>
-              ))}
-              <option value="other">Another country</option>
-            </select>
-          </label>
-        </Step>
+        <div className="mt-10 grid gap-8 md:grid-cols-[260px_1fr]">
+          <ol className="hidden space-y-1 md:block">
+            {STEPS.map((s, i) => {
+              const done = i < step;
+              const current = i === step;
+              return (
+                <li key={s.title}>
+                  <button
+                    type="button"
+                    disabled={i > step}
+                    onClick={() => update({ step: i })}
+                    className={`flex w-full items-start gap-3 rounded-xl p-3 text-left transition ${
+                      current
+                        ? 'bg-white/[0.05]'
+                        : 'hover:bg-white/[0.03] disabled:hover:bg-transparent'
+                    }`}
+                  >
+                    <span
+                      className={`flex size-7 shrink-0 items-center justify-center rounded-full text-xs font-semibold ${
+                        done
+                          ? 'bg-[#1fd5f9] text-[#05080f]'
+                          : current
+                            ? 'border border-[#1fd5f9] text-[#1fd5f9]'
+                            : 'border border-white/15 text-white/40'
+                      }`}
+                    >
+                      {done ? <CheckIcon weight="bold" /> : i + 1}
+                    </span>
+                    <span>
+                      <span
+                        className={`block text-sm font-medium ${i > step ? 'text-white/40' : ''}`}
+                      >
+                        {s.title}
+                      </span>
+                      <span className="block text-xs text-white/40">{s.detail}</span>
+                    </span>
+                  </button>
+                </li>
+              );
+            })}
+          </ol>
 
-        {country && (
-          <Step n={2} title="How should your agent reach you?">
-            <div className="flex flex-col gap-2" role="radiogroup" aria-label="How to reach you">
-              {WAYS.map((w) => (
-                <button
-                  key={w.id}
-                  type="button"
-                  role="radio"
-                  aria-checked={way === w.id}
-                  onClick={() => update({ way: w.id })}
-                  className={`rounded-md border p-3 text-left text-sm transition ${
-                    way === w.id ? 'border-primary bg-primary/5' : 'border-border hover:bg-accent'
-                  }`}
-                >
-                  <span className="font-medium">{w.title}</span>
-                  {!w.ready && (
-                    <span className="text-muted-foreground ml-2 text-xs">(being built)</span>
+          <section
+            className={`${CARD} flex min-h-[460px] flex-col p-6 md:p-8`}
+            aria-label={STEPS[step].title}
+          >
+            <h2 className="text-xl font-semibold">{STEPS[step].title}</h2>
+            <div className="mt-6 flex flex-1 flex-col gap-4">
+              {step === 0 && (
+                <>
+                  <p className="text-sm text-white/55">
+                    Pick the one you’ll start with; you can add the others later.
+                  </p>
+                  <div
+                    className="grid gap-3 sm:grid-cols-2"
+                    role="radiogroup"
+                    aria-label="Your agent"
+                  >
+                    {INSTALL.map((i) => (
+                      <Choice
+                        key={i.agent}
+                        active={saved.agent === i.agent}
+                        onClick={() => update({ agent: i.agent })}
+                        title={i.agent}
+                      />
+                    ))}
+                  </div>
+                </>
+              )}
+
+              {step === 1 && (
+                <>
+                  <label className="flex flex-col gap-1.5 text-sm text-white/60">
+                    Country
+                    <select
+                      className="rounded-lg border border-white/15 bg-[#0b111c] px-3 py-2.5 text-white"
+                      value={saved.country ?? ''}
+                      onChange={(e) => update({ country: e.target.value, partner: undefined })}
+                    >
+                      <option value="" disabled>
+                        Choose your country
+                      </option>
+                      {COUNTRIES.map((c) => (
+                        <option key={c.code} value={c.code}>
+                          {c.name} ({c.dial})
+                        </option>
+                      ))}
+                      <option value="other">Another country</option>
+                    </select>
+                  </label>
+                  {country && (
+                    <div
+                      className="flex flex-col gap-3"
+                      role="radiogroup"
+                      aria-label="How to reach you"
+                    >
+                      {WAYS.map((w) => (
+                        <Choice
+                          key={w.id}
+                          active={way === w.id}
+                          onClick={() => update({ way: w.id })}
+                          title={w.title}
+                          detail={w.detail}
+                          badge={w.badge}
+                        />
+                      ))}
+                    </div>
                   )}
-                  <span className="text-muted-foreground mt-1 block">{w.detail}</span>
-                </button>
-              ))}
-            </div>
-          </Step>
-        )}
+                  {country && way === 'phone' && (
+                    <div className="mt-2 flex flex-col gap-3 rounded-xl border border-white/[0.08] p-4">
+                      <p className="text-sm">
+                        Get a number in {country.name}. Pairline doesn’t sell numbers or check IDs:
+                        sign up with a partner (they handle any KYC), then enter the number here.
+                      </p>
+                      {country.kyc && <p className="text-xs text-white/45">{country.kyc}</p>}
+                      <ul className="divide-y divide-white/[0.06]">
+                        {country.partners.map((p) => (
+                          <li
+                            key={p.name}
+                            className="flex flex-col gap-2 py-3 sm:flex-row sm:items-center"
+                          >
+                            <div className="flex-1 text-sm">
+                              <p className="font-medium">{p.name}</p>
+                              <p className="text-xs text-white/50">
+                                {p.number} · {p.minutes}
+                              </p>
+                            </div>
+                            <div className="flex gap-3 text-xs">
+                              <a
+                                className="inline-flex items-center gap-1 rounded-md bg-[#1fd5f9] px-2.5 py-1.5 font-semibold text-[#05080f]"
+                                href={p.signup}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                onClick={() => update({ partner: p.name })}
+                              >
+                                Sign up with {p.name}
+                              </a>
+                              <a
+                                className="inline-flex items-center gap-1 py-1.5 text-white/60 hover:text-white"
+                                href={p.pricing}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                              >
+                                Live prices <ArrowSquareOutIcon />
+                              </a>
+                            </div>
+                          </li>
+                        ))}
+                      </ul>
+                      <p className="text-xs text-white/40">
+                        Prices as shown on {PRICES_CHECKED}; the partner’s page is what you pay.
+                      </p>
+                      <label className="flex flex-col gap-1.5 text-sm text-white/60">
+                        Your Pairline number, in international form
+                        <div className="flex gap-2">
+                          <input
+                            className="flex-1 rounded-lg border border-white/15 bg-[#0b111c] px-3 py-2 font-mono text-white"
+                            placeholder={`${country.dial || '+'} …`}
+                            value={draftNumber}
+                            onChange={(e) => setDraftNumber(e.target.value)}
+                            inputMode="tel"
+                          />
+                          <button
+                            type="button"
+                            disabled={!numberOk}
+                            onClick={() => update({ number: draftNumber.replace(/[\s-]/g, '') })}
+                            className="rounded-lg bg-white px-3 text-sm font-semibold text-[#05080f] disabled:opacity-30"
+                          >
+                            Save number
+                          </button>
+                        </div>
+                      </label>
+                      {saved.number && (
+                        <p className="text-xs text-white/50">Saved: {saved.number}</p>
+                      )}
+                      <p className="text-xs text-white/45">
+                        Then connect it with scripts/setup_phone.py (see the docs). Phone calls are
+                        in beta; the app works today.
+                      </p>
+                    </div>
+                  )}
+                  {way === 'whatsapp' && (
+                    <p className="text-sm text-white/55">
+                      WhatsApp calling is coming later. Choose the app to carry on.
+                    </p>
+                  )}
+                </>
+              )}
 
-        {country && way === 'phone' && (
-          <Step n={3} title={`Get a number in ${country.name}`}>
-            <p className="text-sm">
-              Pairline doesn’t sell numbers or check IDs. Pick a partner, sign up on their site
-              (they handle any KYC), buy a number, then come back and enter it below.
-            </p>
-            {country.kyc && <p className="text-muted-foreground text-xs">{country.kyc}</p>}
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-sm">
-                <thead className="text-muted-foreground text-xs">
-                  <tr>
-                    <th className="py-2 pr-3 font-medium">Partner</th>
-                    <th className="py-2 pr-3 font-medium">Number</th>
-                    <th className="py-2 pr-3 font-medium">Calls per minute</th>
-                    <th className="py-2 font-medium"></th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {country.partners.map((p) => (
-                    <tr key={p.name} className="border-border border-t align-top">
-                      <td className="py-2 pr-3">
-                        <span className="font-medium">{p.name}</span>
-                        {p.note && (
-                          <span className="text-muted-foreground block text-xs">{p.note}</span>
-                        )}
-                      </td>
-                      <td className="py-2 pr-3">{p.number}</td>
-                      <td className="py-2 pr-3">{p.minutes}</td>
-                      <td className="flex flex-col gap-1 py-2">
-                        <a
-                          className="text-primary text-xs underline"
-                          href={p.signup}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          onClick={() => update({ partner: p.name })}
-                        >
-                          Sign up with {p.name}
-                        </a>
-                        <a
-                          className="text-muted-foreground text-xs underline"
-                          href={p.pricing}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                        >
-                          Live prices
-                        </a>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-            <p className="text-muted-foreground text-xs">
-              Prices as shown by each partner
-              {country.partners.some((p) => p.source === 'listing') &&
-                ' (or a public listing)'} on {PRICES_CHECKED}. They change; the partner’s own page
-              is what you’ll pay.
-            </p>
-            <label className="flex flex-col gap-1 text-sm">
-              Your Pairline number, in international form
-              <input
-                className="border-input bg-background rounded-md border px-3 py-2 font-mono"
-                placeholder={`${country.dial || '+'} …`}
-                value={draftNumber}
-                onChange={(e) => setDraftNumber(e.target.value)}
-                inputMode="tel"
-              />
-            </label>
-            <div className="flex items-center gap-3">
-              <Button
-                disabled={!numberOk}
-                onClick={() => update({ number: draftNumber.replace(/[\s-]/g, '') })}
-              >
-                Save number
-              </Button>
-              {saved.number && (
-                <span className="text-muted-foreground text-xs">Saved: {saved.number}</span>
+              {step === 2 && (
+                <>
+                  <p className="text-sm text-white/55">
+                    Clone Pairline and run <code className="font-mono text-white">uv sync</code> in
+                    it. Then add it to {saved.agent ?? 'your agent'}:
+                  </p>
+                  <Copy text="git clone https://github.com/23f3001800/pairline && cd pairline && uv sync" />
+                  {install && (
+                    <>
+                      <Copy text={install.line} />
+                      <p className="text-xs text-white/45">
+                        Approvals for risky commands: {install.approvals}
+                      </p>
+                    </>
+                  )}
+                </>
+              )}
+
+              {step === 3 && (
+                <>
+                  <p className="text-sm text-white/55">
+                    Start the hub. It listens only on your laptop and dials out to reach your phone.
+                  </p>
+                  <Copy text="uv run python -m pairline.daemon" />
+                  <p className="text-sm text-white/55">
+                    Make the call key you’ll enter in the app:
+                  </p>
+                  <Copy text="uv run python -m pairline.call_server key" />
+                </>
+              )}
+
+              {step === 4 && (
+                <>
+                  <p className="text-sm text-white/55">
+                    Open Pairline on your phone, add it to your Home Screen, enter your call key and
+                    tap <b className="text-white">Let my agent ring this device</b>. Then call your
+                    agent, or ask it to call you.
+                  </p>
+                  <Link
+                    href="/call"
+                    className="inline-flex w-fit items-center gap-2 rounded-lg bg-[#1fd5f9] px-5 py-3 text-sm font-semibold text-[#05080f]"
+                  >
+                    Open the Pairline app <ArrowRightIcon weight="bold" />
+                  </Link>
+                  <a href={DOCS} className="text-sm text-white/50 hover:text-white">
+                    Something not working? Read the docs.
+                  </a>
+                </>
               )}
             </div>
-            <p className="text-muted-foreground text-xs">
-              Connecting the number to your agent (a SIP trunk to LiveKit) is the next part being
-              built. Until then, use the app: it works today.
-            </p>
-          </Step>
-        )}
 
-        {country && way === 'whatsapp' && (
-          <Step n={3} title="WhatsApp">
-            <p className="text-sm">
-              WhatsApp calling needs a WhatsApp Business account through a partner. It’s coming
-              later; use the app meanwhile.
-            </p>
-          </Step>
-        )}
-
-        {country && way && (
-          <>
-            <Step n={way === 'app' ? 3 : 4} title="Install the plugin in your agent">
-              <p className="text-sm">
-                Clone Pairline, run <code className="font-mono">uv sync</code>, then add it to each
-                agent you use:
-              </p>
-              {INSTALL.map((i) => (
-                <div key={i.agent} className="flex flex-col gap-1">
-                  <h3 className="text-sm font-medium">{i.agent}</h3>
-                  <Copy text={i.line} />
-                  <p className="text-muted-foreground text-xs">
-                    Approvals for risky commands: {i.approvals}
-                  </p>
-                </div>
-              ))}
-            </Step>
-
-            <Step n={way === 'app' ? 4 : 5} title="Start Pairline on your laptop">
-              <Copy text="uv run python -m pairline.daemon" />
-              <p className="text-muted-foreground text-xs">
-                The daemon listens only on your laptop. To reach it from your phone, it dials out to
-                the relay (see the README).
-              </p>
-            </Step>
-
-            <Step n={way === 'app' ? 5 : 6} title="Get rung">
-              <p className="text-sm">
-                Open Pairline on your phone, add it to your Home Screen, enter your call key and tap{' '}
-                <b>Let my agent ring this device</b>.
-              </p>
-              <Link className="text-primary text-sm underline" href="/call">
-                Open the Pairline app
-              </Link>
-            </Step>
-          </>
-        )}
-      </main>
-      <SiteFooter />
-    </>
+            <div className="mt-8 flex items-center justify-between border-t border-white/[0.06] pt-6">
+              <button
+                type="button"
+                disabled={step === 0}
+                onClick={() => update({ step: step - 1 })}
+                className="inline-flex items-center gap-2 rounded-lg border border-white/15 px-4 py-2 text-sm disabled:opacity-0"
+              >
+                <ArrowLeftIcon /> Back
+              </button>
+              {step < STEPS.length - 1 && (
+                <button
+                  type="button"
+                  disabled={!canNext}
+                  onClick={() => update({ step: step + 1 })}
+                  className="inline-flex items-center gap-2 rounded-lg bg-white px-4 py-2 text-sm font-semibold text-[#05080f] disabled:opacity-30"
+                >
+                  Next <ArrowRightIcon weight="bold" />
+                </button>
+              )}
+            </div>
+          </section>
+        </div>
+      </div>
+    </SiteShell>
   );
 }

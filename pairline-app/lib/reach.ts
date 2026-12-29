@@ -110,26 +110,26 @@ export const OTHER_COUNTRY: Country = {
 
 export type Way = 'app' | 'phone' | 'whatsapp';
 
-export const WAYS: { id: Way; title: string; detail: string; ready: boolean }[] = [
+export const WAYS: { id: Way; title: string; detail: string; badge?: string }[] = [
   {
     id: 'app',
     title: 'App only (free)',
     detail:
       'Install Pairline on your phone or use it in the browser. Your agent rings it with a notification; calls include video and screen share. No number, no partner, no KYC.',
-    ready: true,
+    badge: 'recommended',
   },
   {
     id: 'phone',
     title: 'Phone call',
     detail:
       'Get a number from a partner (they handle sign-up and any KYC), then bring it here. Call your agent from any phone, and it can call you.',
-    ready: false,
+    badge: 'beta',
   },
   {
     id: 'whatsapp',
     title: 'WhatsApp',
     detail: 'Through WhatsApp Business calling with a partner. Coming later.',
-    ready: false,
+    badge: 'coming later',
   },
 ];
 
