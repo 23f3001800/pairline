@@ -38,6 +38,8 @@ ALLOWED = [
     ("POST", re.compile(r"/steering/[A-Za-z0-9_-]{1,100}/confirm")),
     ("GET", re.compile(r"/calls/[a-f0-9]{12}")),
     ("POST", re.compile(r"/calls/[a-f0-9]{12}/answer")),
+    ("GET", re.compile(r"/approvals")),
+    ("POST", re.compile(r"/approvals/approval-[A-Za-z0-9_.:-]{1,100}/decide")),
 ]
 
 

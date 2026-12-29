@@ -19,9 +19,11 @@ Instructions the human queued for this agent come back with any tool reply
 and are appended to the tool's result text.
 """
 
+import asyncio
 import logging
 import os
 import sys
+import time
 import uuid
 from typing import Literal
 
@@ -159,14 +161,28 @@ async def report_status(summary: str, step: str) -> str:
 
 
 @mcp.tool()
-async def ask_human(question: str, options: list[str], timeout_s: int = 120) -> str:
+async def ask_human(
+    question: str,
+    options: list[str] | None = None,
+    timeout_s: int = 120,
+    command: str | None = None,
+) -> str:
     """Ask the human a multiple-choice question and wait for the answer.
 
     Use it only for decisions you can't make safely yourself (for example
     deleting data or choosing between designs). Give 2 to 10 short options.
     If nobody answers within timeout_s seconds (1 to 600), you get a "no
     answer" result: then choose the safest option or stop.
+
+    Before a risky shell command (rm, git push, deploys, package installs),
+    set `command` to the exact command line instead of giving options: your
+    human's phone rings and you get "Approved" or "Denied". Run exactly that
+    command only if approved; never run it after "Denied".
     """
+    if command:
+        return await _approve(question, command, timeout_s)
+    if not options:
+        return "Give 2 to 10 options, or set command for an approval."
     body = {"question": question, "options": options, "timeout_s": timeout_s}
     # The daemon holds the request open until answered, so wait a bit longer.
     reply = await _post("questions", body, timeout_s=timeout_s + REQUEST_TIMEOUT_S)
@@ -178,6 +194,42 @@ async def ask_human(question: str, options: list[str], timeout_s: int = 120) -> 
             "Choose the safest option, or stop and call call_human."
         )
     return _with_instructions(text, reply)
+
+
+async def _approve(question: str, command: str, timeout_s: int) -> str:
+    """The same approval graph the hooks use (pairline/approval.py)."""
+    global _registered
+    timeout_s = max(1, min(timeout_s, 3600))
+    body = {
+        "agent": AGENT,
+        "session_id": SESSION_ID,
+        "command": command,
+        "cwd": os.getcwd(),
+        "timeout_s": timeout_s,
+        "idempotency_key": uuid.uuid4().hex,
+    }
+    async with http_client() as client:
+        try:
+            if not _registered:
+                await _send(client, "register", {"cwd": os.getcwd()}, REQUEST_TIMEOUT_S)
+                _registered = True
+            view = (await client.post("/approvals", json=body)).json()
+            give_up = time.monotonic() + timeout_s + 60
+            while view.get("status") == "waiting" and time.monotonic() < give_up:
+                try:
+                    response = await client.get(
+                        f"/approvals/{view['id']}",
+                        params={"wait": 25},
+                        timeout=35,
+                    )
+                    view = response.json()
+                except httpx.TransportError:
+                    await asyncio.sleep(1)  # daemon restarting: keep waiting
+        except httpx.TransportError:
+            return "Denied: " + DAEMON_DOWN
+    if view.get("decision") == "allow":
+        return f"Approved. Run exactly this command, once: {command}"
+    return f"Denied. Do not run it. {view.get('note', '')}".strip()
 
 
 @mcp.tool()

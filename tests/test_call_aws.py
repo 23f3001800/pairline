@@ -108,7 +108,14 @@ def api_event(
 
 
 def test_api_gateway_events_reach_the_call_server(monkeypatch):
+    import asyncio
+
     from mangum import Mangum
+
+    # Lambda has a current event loop; other tests may have closed this one.
+    loop = asyncio.new_event_loop()
+    asyncio.set_event_loop(loop)
+    monkeypatch.setattr(asyncio, "get_event_loop", lambda: loop)
 
     from pairline.call_server import create_app
     from pairline.relay_protocol import token_hash

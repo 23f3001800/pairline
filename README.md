@@ -22,6 +22,7 @@ supports them.
 | Web app (PWA) with "Call my agent" | Built, local only ([demo](docs/app-demo.md)) |
 | Hosting the web app and call server on AWS (https, for phones) | Code ready (`call_aws/`), not deployed yet |
 | Agent calls you: `call_human` → Web Push → ringing on your phone | Built, local ([demo](docs/ring-demo.md)); a real phone needs the hosting |
+| Approvals: risky commands wait for your spoken yes (any agent) | Built, local (`pairline/approval.py`, 27 tests) |
 | Single-use spoken "yes" checked on AgentCore Gateway | Not started |
 
 ## How it fits together
@@ -49,6 +50,7 @@ LiveKit ──► pairline.voice_agent (call agent) ────────┘
 | Agent link | MCP (official Python SDK, stdio) | `pairline/mcp_server.py` |
 | Hub on the laptop | FastAPI, localhost only | `pairline/daemon.py` |
 | Steering flow | LangGraph, SQLite checkpoints | `pairline/steering.py` |
+| Approval flow | LangGraph, same SQLite file | `pairline/approval.py`, `pairline/hooks/approval.py` |
 | Speech to text | Gemini | `pairline/voice_agent.py` |
 | Call agent LLM, vision, diff summary | Bedrock Nova 2 Lite (ap-southeast-2) | `pairline/voice_agent.py`, `frames.py`, `call_tools.py` |
 | Guardrail | Bedrock Guardrails | `pairline/guard.py` |
@@ -243,6 +245,57 @@ can't subscribe):
 ```sh
 PLAYWRIGHT_BROWSERS_PATH=.venv/ms-playwright uv run python scripts/demo_ring.py
 ```
+
+### Approvals: risky commands wait for your yes
+
+A second LangGraph graph (`pairline/approval.py`), saved in the same SQLite
+file as steering:
+
+```
+hold ─► hash ─► ring ─► wait ─► decide ─► allow / deny
+```
+
+1. **hold**: the agent wants to run a risky shell command: `rm`, `git push`,
+   `git reset --hard`, package installs (npm, pnpm, pip, uv add, ...),
+   deploys (cdk, terraform, `aws cloudformation`, `deploy*.py`, ...) or
+   `curl … | sh`. The hook (or `ask_human`) sends it to the daemon and waits.
+2. **hash**: SHA-256 of the exact command. A yes is tied to that hash.
+3. **ring**: `call_human` rings your phone: "Approve? It wants to run: …".
+4. **wait**: `interrupt()` until you answer, on the call ("yes" / "no") or
+   in the app; it survives a daemon restart (the timer is re-armed from the
+   saved deadline).
+5. **decide**: allow on yes for that exact command, once. Deny on no, on a
+   yes for a different command, or when the deadline passes (default 5 min,
+   `PAIRLINE_APPROVAL_TIMEOUT_S`).
+
+Which agents support what:
+
+| Agent | How | Enforced? | Hook setting |
+|---|---|---|---|
+| Claude Code | PreToolUse hook, `--agent claude` | Yes: the command can't run without allow | `.claude/settings.json`, below |
+| Gemini CLI | BeforeTool hook, `--agent gemini` | Yes | `.gemini/settings.json` `hooks.BeforeTool` |
+| Cursor | beforeShellExecution hook, `--agent cursor` | Yes | `.cursor/hooks.json` |
+| GitHub Copilot CLI | preToolUse hook, `--agent copilot` | Yes | `.github/hooks/*.json` |
+| Codex CLI, Aider, any other MCP client | `ask_human` with `command` set | No: the agent has to ask | MCP server only |
+
+The hook's output is written to each agent's documented hook format and
+tested with recorded events of each shape (`tests/test_approval.py`); check
+it in your agent's version before relying on it. If the daemon is down, the
+hook falls back to the agent's own permission prompt ("ask"), or denies
+where there is none (`PAIRLINE_APPROVAL_OFFLINE=deny` always denies).
+
+Claude Code (`.claude/settings.json`):
+
+```json
+{"hooks": {"PreToolUse": [{"matcher": "Bash", "hooks": [{"type": "command",
+  "command": "uv run --project /path/to/pairline python -m pairline.hooks.approval --agent claude",
+  "timeout": 600}]}]}}
+```
+
+Daemon endpoints: `POST /approvals`, `GET /approvals`,
+`GET /approvals/{id}?wait=N`, `POST /approvals/{id}/decide`. On the call,
+the agent reads the command (`list_approvals`) and passes on your own words
+(`answer_approval`).
 
 ### Hosting on AWS (for your phone)
 

@@ -79,6 +79,16 @@ class DaemonSource:
     async def confirm(self, thread_id: str, reply: str) -> dict:
         return await self._post(f"/steering/{thread_id}/confirm", {"reply": reply})
 
+    async def approvals(self) -> list[dict]:
+        """Risky commands waiting for your yes."""
+        return await self._get("/approvals")
+
+    async def decide_approval(self, approval_id: str, reply: str, hash_: str) -> dict:
+        """Your words for one approval; the hash ties a yes to that exact command."""
+        return await self._post(
+            f"/approvals/{approval_id}/decide", {"reply": reply, "hash": hash_}
+        )
+
     async def answer_call(self, call_id: str) -> dict:
         """You picked up a call from your agent: it resumes; returns the call."""
         return await self._post(f"/calls/{call_id}/answer", {})

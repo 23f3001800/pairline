@@ -34,6 +34,10 @@ Human-side endpoints:
   GET  /calls                      calls from agents to you
   GET  /calls/{id}                 one call (the call agent reads its reason)
   POST /calls/{id}/answer          you picked up: the agent resumes
+  POST /approvals                  hook or ask_human: hold a risky command
+  GET  /approvals                  requests waiting for your yes
+  GET  /approvals/{id}?wait=N      one request; waits up to N s for the decision
+  POST /approvals/{id}/decide      your yes/no; a yes allows that exact command
 """
 
 import asyncio
@@ -42,6 +46,7 @@ import binascii
 import contextlib
 import logging
 import os
+import time
 import uuid
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -52,7 +57,7 @@ from langgraph.checkpoint.sqlite.aio import AsyncSqliteSaver
 from langgraph.types import Command
 from pydantic import AfterValidator, BaseModel, Field, StringConstraints
 
-from pairline import steering
+from pairline import approval, steering
 from pairline.calls import Call, CallBook
 from pairline.gitdiff import diff_report
 from pairline.sessions import Session, SessionStore, UnknownQuestion
@@ -126,6 +131,8 @@ NOT_AGENT_ACTIONS = {
     "human_answered",
     "call_answered",
     "call_missed",
+    "approval_requested",
+    "approval_decided",
 }
 
 
@@ -161,6 +168,23 @@ def save_frame(thread_id: str, frame: FrameIn) -> dict:
     path = folder / f"{thread_id}.jpg"
     path.write_bytes(jpeg)
     return {"path": str(path), "description": frame.description, "source": frame.source}
+
+
+class ApprovalIn(AgentRequest):
+    session_id: Annotated[str, StringConstraints(min_length=1, max_length=200)]
+    command: Annotated[str, StringConstraints(min_length=1, max_length=8000)]
+    tool: Annotated[str, StringConstraints(max_length=64)] = "Bash"
+    cwd: str | None = None
+    timeout_s: int = Field(default=approval.DEFAULT_TIMEOUT_S, ge=1, le=3600)
+    # One per request: a retry with the same key returns the same approval.
+    idempotency_key: Annotated[
+        str, StringConstraints(pattern=r"^[A-Za-z0-9_.:-]{1,100}$")
+    ] = Field(default_factory=lambda: uuid.uuid4().hex)
+
+
+class DecideIn(BaseModel):
+    reply: Text  # "yes", "no", ...
+    hash: Annotated[str, StringConstraints(pattern=r"^[a-f0-9]{64}$")] | None = None
 
 
 class ConfirmIn(BaseModel):
@@ -230,7 +254,11 @@ def create_app(
         async with AsyncSqliteSaver.from_conn_string(str(path)) as saver:
             graph = steering.build_graph(parser or steering.default_parser(), deliver)
             app.state.steering = graph.compile(checkpointer=saver)
+            app.state.approvals = approval.build_graph(ring_for_approval).compile(
+                checkpointer=saver
+            )
             app.state.saver = saver
+            await rearm_pending_approvals()
             link_task = start_relay_link(app)
             yield
             if link_task is not None:
@@ -238,6 +266,8 @@ def create_app(
                 with contextlib.suppress(asyncio.CancelledError):
                     await link_task
         await calls.close()
+        for task in timers.values():
+            task.cancel()
         for task in background:
             task.cancel()
         for task in tails.values():
@@ -252,6 +282,80 @@ def create_app(
 
     def thread_config(thread_id: str) -> dict:
         return {"configurable": {"thread_id": thread_id}}
+
+    # ---------------------------------------------------------- approvals
+    timers: dict[str, asyncio.Task] = {}  # approval thread -> deadline timer
+    decided: dict[str, asyncio.Event] = {}
+    approval_lock = asyncio.Lock()
+
+    async def ring_for_approval(thread_id: str, state: dict) -> str | None:
+        session = store.get_or_create(state["session_id"], state["agent"])
+        reason = approval.ring_reason(state["command"], state["why"])
+        session.record_action("approval_requested", reason)
+        call, _ = calls.start(session.id, state["agent"], reason, "high", thread_id)
+        return call.id
+
+    async def approval_view(thread_id: str) -> dict | None:
+        snapshot = await app.state.approvals.aget_state(thread_config(thread_id))
+        if not snapshot.values:
+            return None
+        v = snapshot.values
+        keys = ("session_id", "agent", "tool", "command", "cwd", "why", "hash",
+                "call_id", "status", "decision", "decided_by", "note", "deadline",
+                "created")  # fmt: skip
+        return {"id": thread_id, **{k: v.get(k) for k in keys}}
+
+    async def resume_approval(thread_id: str, value: dict) -> dict | None:
+        """Resume a waiting approval once; a second resume is a no-op."""
+        async with approval_lock:
+            view = await approval_view(thread_id)
+            if view is None or view["status"] != "waiting":
+                return view
+            await app.state.approvals.ainvoke(
+                Command(resume=value), thread_config(thread_id)
+            )
+            view = await approval_view(thread_id)
+        timer = timers.pop(thread_id, None)
+        if timer is not None and timer is not asyncio.current_task():
+            timer.cancel()
+        decided.setdefault(thread_id, asyncio.Event()).set()
+        session = store.sessions.get(view["session_id"])
+        if session is not None:
+            session.record_action(
+                "approval_decided", f"{view['decision']}: {view['command'][:200]}"
+            )
+        if view.get("call_id") and view["decided_by"] == "human":
+            with contextlib.suppress(KeyError):
+                calls.answer(view["call_id"])  # you answered: the agent resumes
+        logger.info("approval %s: %s (%s)", thread_id, view["decision"], view["note"])
+        return view
+
+    def arm_timer(thread_id: str, deadline: float) -> None:
+        async def fire() -> None:
+            await asyncio.sleep(max(0.0, deadline - time.time()))
+            await resume_approval(thread_id, {"timeout": True})
+
+        old = timers.pop(thread_id, None)
+        if old is not None:
+            old.cancel()
+        timers[thread_id] = asyncio.create_task(fire())
+
+    async def rearm_pending_approvals() -> None:
+        """After a restart: requests still waiting keep waiting, with their deadline."""
+        # Collect first: the saver holds its lock while listing.
+        threads = []
+        async for item in app.state.saver.alist(None):
+            thread_id = item.config["configurable"]["thread_id"]
+            if (
+                thread_id.startswith(approval.THREAD_PREFIX)
+                and thread_id not in threads
+            ):
+                threads.append(thread_id)
+        for thread_id in threads:
+            view = await approval_view(thread_id)
+            if view and view["status"] == "waiting":
+                arm_timer(thread_id, view["deadline"])
+                logger.info("approval %s still waiting for you", thread_id)
 
     async def flow_view(thread_id: str) -> dict | None:
         snapshot = await app.state.steering.aget_state(thread_config(thread_id))
@@ -425,6 +529,64 @@ def create_app(
         if flow is None:
             raise HTTPException(404, "No such steering flow.")
         return flow
+
+    @app.post("/approvals")
+    async def request_approval(body: ApprovalIn) -> dict:
+        """Hold a risky command: ring you and wait for your yes (see approval.py)."""
+        thread_id = approval.THREAD_PREFIX + body.idempotency_key
+        view = await approval_view(thread_id)
+        if view is not None:
+            return {**view, "repeat": True}
+        await app.state.approvals.ainvoke(
+            {
+                "session_id": body.session_id,
+                "agent": body.agent,
+                "tool": body.tool,
+                "command": body.command,
+                "cwd": body.cwd,
+                "timeout_s": body.timeout_s,
+            },
+            thread_config(thread_id),
+        )
+        view = await approval_view(thread_id)
+        arm_timer(thread_id, view["deadline"])
+        logger.warning("APPROVAL needed for %s: %s", body.session_id, body.command)
+        return {**view, "repeat": False}
+
+    @app.get("/approvals")
+    async def list_approvals() -> list[dict]:
+        """Requests still waiting for you."""
+        out = []
+        for thread_id in list(timers):
+            view = await approval_view(thread_id)
+            if view and view["status"] == "waiting":
+                out.append(view)
+        return out
+
+    @app.get("/approvals/{thread_id}")
+    async def get_approval(thread_id: str, wait: float = 0) -> dict:
+        """One request. wait=N holds the reply up to N seconds until it's decided."""
+        view = await approval_view(thread_id)
+        if view is None:
+            raise HTTPException(404, "No such approval.")
+        if view["status"] == "waiting" and wait > 0:
+            event = decided.setdefault(thread_id, asyncio.Event())
+            with contextlib.suppress(TimeoutError):
+                await asyncio.wait_for(event.wait(), timeout=min(wait, 60))
+            view = await approval_view(thread_id)
+        return view
+
+    @app.post("/approvals/{thread_id}/decide")
+    async def decide_approval(thread_id: str, body: DecideIn) -> dict:
+        """Your yes or no. A yes allows this exact command once."""
+        view = await approval_view(thread_id)
+        if view is None:
+            raise HTTPException(404, "No such approval.")
+        if view["status"] != "waiting":
+            raise HTTPException(409, f"This request is already {view['status']}.")
+        return await resume_approval(
+            thread_id, {"reply": body.reply, "hash": body.hash}
+        )
 
     @app.get("/sessions")
     async def sessions() -> list[dict]:
