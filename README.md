@@ -43,6 +43,7 @@ server, phone numbers) is the `pairline[call]` extra. Full guide:
 | Phone calls through a partner number (Vobiz, Plivo, Twilio, ...), in and out | Code ready (`pairline/phone.py`, `scripts/setup_phone.py`, 13 tests); needs a partner number and LiveKit Cloud keys to try |
 | Live activity on the call: each tool call on your phone as it happens, diffs on tap | Built ([demo](docs/app-demo.md): a new tool call reached the phone in 1.8 s) |
 | Package and `pairline` command (`install`, `up`, `doctor`) | Built; not on PyPI yet (installs from GitHub) |
+| Merge, release and deploy behind AgentCore Gateway; the GitHub App key only in AgentCore Identity | Deployed (`release_tools/`, `scripts/deploy_gateway.py`, `scripts/github_setup.py`) |
 | Single-use spoken "yes" checked on AgentCore Gateway | Not started |
 
 ## How it fits together
@@ -339,6 +340,35 @@ Daemon endpoints: `POST /approvals`, `GET /approvals`,
 `GET /approvals/{id}?wait=N`, `POST /approvals/{id}/decide`. On the call,
 the agent reads the command (`list_approvals`) and passes on your own words
 (`answer_approval`).
+
+### High-risk tools behind AgentCore Gateway
+
+Agents never hold a token that can change the default branch. Locally they
+push `agent/*` branches and open pull requests; merging, releasing and
+deploying are MCP tools on AgentCore Runtime (`release_tools/server.py`),
+reached only through AgentCore Gateway with IAM (SigV4) sign-in.
+
+- **The strong token isn't on the laptop.** The tools are a GitHub App whose
+  private key lives only in AgentCore Identity (an API key credential
+  provider). For each call the Runtime fetches it through its own workload
+  identity, mints a one-hour token for this one repo, and uses that.
+- **Only the app can update the default branch.** Two GitHub rulesets
+  (`scripts/github_setup.py rulesets`): nothing but the app may update the
+  default branch, and outside `agent/*` nobody may create or update branches.
+  Your own login can't merge either; `remove-rulesets` undoes it.
+- **Narrow roles.** The Gateway's role may invoke only the Runtime; agents use
+  `pairline-agent-gateway`, which may only call the Gateway
+  (`pairline/gateway_proxy.py` is a local stdio MCP server that signs for it).
+- `merge_pull_request` merges only open, non-fork pull requests from `agent/*`
+  branches, optionally pinned to the commit you reviewed; repos outside
+  `PAIRLINE_ALLOWED_REPOS` are refused.
+
+```sh
+uv run python scripts/github_setup.py app       # create the app, key into Identity
+uv run python scripts/deploy_gateway.py         # Runtime + Gateway + roles (--delete removes)
+uv run python scripts/github_setup.py rulesets  # lock the default branch
+uv run python scripts/github_setup.py check     # a local token can't move it
+```
 
 ### Phone calls (a number from a partner)
 
